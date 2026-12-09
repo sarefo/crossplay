@@ -6,6 +6,7 @@
 #include <Utf8.h>
 #include <WiFi.h>
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -72,6 +73,17 @@ void InstapaperActivity::onEnter() {
   phase_ = Phase::Queue;
   LOG_INF("INSTA", "opened: %d articles, %s", static_cast<int>(library_.articles().size()),
           bridge_.paired ? "paired" : "not paired");
+  const int64_t resumeId = library_.loadResumeId();
+  if (resumeId > 0) {
+    const instapaper::Article* resumeArticle = library_.find(resumeId);
+    if (resumeArticle != nullptr && !resumeArticle->archivePending && resumeArticle->renderable &&
+        library_.hasArticle(resumeId)) {
+      LOG_INF("INSTA", "resuming article %lld", static_cast<long long>(resumeId));
+      openArticle(resumeId);
+      return;
+    }
+    library_.saveResumeId(0);
+  }
   // Without this the app enters, loads its queue, logs that it did, and draws
   // NOTHING: the panel keeps showing the shelf it was opened from. Nothing in
   // a build or a log says so -- the log line above is what made it look like
@@ -80,6 +92,7 @@ void InstapaperActivity::onEnter() {
 }
 
 void InstapaperActivity::onExit() {
+  if (phase_ == Phase::Reading && openId_ != 0) saveProgress();
   Activity::onExit();
   // The radio has to come down before the activity does. Not ours to put down
   // if Developer Mode brought it up: silentRestart() reboots, and doing that
@@ -684,39 +697,35 @@ void InstapaperActivity::openArticle(const int64_t id) {
   readerTitle_ = article->title;
   phase_ = Phase::Reading;
   // topLine_ is placed in render(), where the line count is finally known:
-  // measuring needs a draw target. Marked with a sentinel so that placement
-  // happens exactly once per opening.
+  // measuring needs a draw target. Marked with needsInitialPlacement_ so that
+  // placement completes against the true rendered line count before any save.
   topLine_ = 0;
   lineCount_ = 0;
+  needsInitialPlacement_ = true;
+  library_.saveResumeId(id);
   requestUpdate();
 }
 
-void InstapaperActivity::closeArticle() {
-  // The reading position, in Instapaper's own terms. progressFor() owns what
-  // that means, including that reaching the end is 1.0 rather than the top of
-  // the last page over the length.
+void InstapaperActivity::saveProgress() {
+  if (openId_ == 0 || lineCount_ == 0 || visibleLines_ == 0 || needsInitialPlacement_) return;
   instapaper::Article* article = library_.find(openId_);
-  if (article != nullptr && lineCount_ > 0) {
-    const float progress = instapaper::progressFor(topLine_, visibleLines_, lineCount_);
-    const uint32_t stamp = nowOrZero();
-    // Only ever forward: a reader who pages back to check something has not
-    // un-read the article, and Instapaper resolves conflicts by timestamp, so
-    // sending a smaller value with a newer stamp would drag the phone
-    // backwards too.
-    //
-    // An unset clock withholds the TIMESTAMP, not the position. The position
-    // is still worth having -- it is what reopens this article where it was
-    // left -- and without a stamp the bridge simply does not offer it to
-    // Instapaper, which is the honest outcome for a device that cannot say
-    // when anything happened.
-    if (progress > article->progress) {
-      article->progress = progress;
-      article->progressAt = stamp;
-      article->progressDirty = stamp > 0;
-      library_.saveIndex();
-    }
-  }
+  if (article == nullptr) return;
+  const float progress = instapaper::progressFor(topLine_, visibleLines_, lineCount_);
+  if (std::fabs(progress - article->progress) <= 0.0005f) return;
+  const uint32_t stamp = nowOrZero();
+  article->progress = progress;
+  article->progressAt = stamp;
+  article->progressDirty = stamp > 0;
+  library_.saveIndex();
+}
+
+void InstapaperActivity::closeArticle() {
+  // Persist the current reading position before leaving, then clear the resume
+  // marker because the reader deliberately returned to the queue.
+  saveProgress();
+  library_.saveResumeId(0);
   openId_ = 0;
+  needsInitialPlacement_ = false;
   document_.clear();
   document_.shrink_to_fit();
   showQueue();
@@ -766,7 +775,10 @@ void InstapaperActivity::undoArchive() {
 
 void InstapaperActivity::turnPage(const int delta) {
   if (phase_ != Phase::Reading || visibleLines_ == 0) return;
-  topLine_ = instapaper::turnedTopLine(topLine_, visibleLines_, lineCount_, delta);
+  const uint32_t nextTop = instapaper::turnedTopLine(topLine_, visibleLines_, lineCount_, delta);
+  if (nextTop == topLine_) return;
+  topLine_ = nextTop;
+  saveProgress();
   requestUpdate();
 }
 
@@ -871,10 +883,9 @@ void InstapaperActivity::render(RenderLock&&) {
       bodyText.wrap = &wrap_;
       const uint32_t measured = instapaperui::readerLineCount(target, device, bodyText);
 
-      if (lineCount_ == 0 && measured > 0) {
-        // First paint of this opening: put the reader back where they were.
-        // Placed here rather than in openArticle() because the line count does
-        // not exist until something has measured the text.
+      if (needsInitialPlacement_ && measured > 0) {
+        // First paint of this opening (or retry after wrap changed): put the
+        // reader back where they were against the measured line count.
         lineCount_ = measured;
         const instapaper::Article* article = library_.find(openId_);
         if (article != nullptr) topLine_ = instapaper::topLineFor(article->progress, visibleLines_, lineCount_);
@@ -892,26 +903,13 @@ void InstapaperActivity::render(RenderLock&&) {
       model.pageLabel = pageLabel_;
       model.canPagePrev = topLine_ > 0;
       model.canPageNext = visibleLines_ > 0 && topLine_ + visibleLines_ < lineCount_;
-      // The count the PANEL was drawn from, which is not always `measured`
-      // above.
-      //
-      // The drawing is where a wrap that no longer describes this panel is
-      // caught: buildReader() goes through the same wrap, and the wrap throws
-      // its index away and rebuilds if the window disagrees with it. So on the
-      // one paint where that happens, `measured` above is the count of an
-      // article this panel is not showing -- and closeArticle() would compute
-      // the reading position from THAT and send it to a real Instapaper
-      // account. The fraction would be wrong on somebody's phone, with nothing
-      // on screen to say so, which is the exact failure the whole cache was
-      // built to avoid.
-      //
-      // A change asks for one more paint, because the page label and the
-      // forward control were computed from the old count too.
       lineCount_ = instapaperui::buildReader(screen, model, bodyText);
       if (lineCount_ != measured) {
         LOG_INF("INSTA", "wrap changed under the paint: %lu lines, was %lu", static_cast<unsigned long>(lineCount_),
                 static_cast<unsigned long>(measured));
         requestUpdate();
+      } else if (lineCount_ > 0) {
+        needsInitialPlacement_ = false;
       }
       what = "Instapaper reader";
       break;

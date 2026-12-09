@@ -4,6 +4,8 @@
 #include <HalStorage.h>
 #include <Logging.h>
 
+#include <cstdlib>
+
 namespace instapaper {
 namespace {
 
@@ -15,6 +17,7 @@ namespace {
 constexpr const char* kDir = "/.crosspoint/instapaper";
 constexpr const char* kIndex = "/.crosspoint/instapaper/index.tsv";
 constexpr const char* kBridge = "/.crosspoint/instapaper/.bridge";
+constexpr const char* kResume = "/.crosspoint/instapaper/.resume";
 constexpr const char* kTag = "INSTA";
 
 bool readWholeFile(const char* path, std::string& out) {
@@ -153,6 +156,22 @@ bool Library::saveBridgeState(const BridgeState& state) const {
 
 void Library::clearBridgeState() const { Storage.remove(kBridge); }
 
+int64_t Library::loadResumeId() const {
+  std::string raw;
+  if (!readWholeFile(kResume, raw) || raw.empty()) return 0;
+  const int64_t id = static_cast<int64_t>(std::strtoll(raw.c_str(), nullptr, 10));
+  return id > 0 ? id : 0;
+}
+
+void Library::saveResumeId(const int64_t id) const {
+  if (id <= 0) {
+    Storage.remove(kResume);
+    return;
+  }
+  Storage.ensureDirectoryExists(kDir);
+  writeAtomically(kResume, std::to_string(static_cast<long long>(id)) + "\n");
+}
+
 void Library::wipeAccount() {
   load();  // populate articles_ so every downloaded file can be named and removed
   for (const Article& a : articles_) {
@@ -161,6 +180,7 @@ void Library::wipeAccount() {
   }
   Storage.remove(kIndex);
   Storage.remove(kBridge);
+  Storage.remove(kResume);
   // Sweep the directory itself last, taking any orphaned .part a cancelled
   // download left behind, so the card carries no trace of the account.
   Storage.removeDir(kDir);

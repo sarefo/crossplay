@@ -68,6 +68,12 @@ class Library {
   bool saveBridgeState(const BridgeState& state) const;
   void clearBridgeState() const;
 
+  // The article currently open on this reader, persisted separately from the
+  // index so waking from sleep or re-entering Instapaper resumes where the
+  // reader left off. 0 means no article to resume (open on the queue).
+  int64_t loadResumeId() const;
+  void saveResumeId(int64_t id) const;
+
   // Disconnecting the account: erase everything a sync ever put on the card --
   // the pairing token, the index, and every downloaded article -- so the app is
   // left exactly as a reader that never paired. Persisted immediately (files are

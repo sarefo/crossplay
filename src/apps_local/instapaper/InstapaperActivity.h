@@ -87,6 +87,7 @@ class InstapaperActivity final : public Activity {
 
   void openArticle(int64_t id);
   void closeArticle();
+  void saveProgress();
   void archiveCurrent();
   void undoArchive();
   void turnPage(int delta);
@@ -147,6 +148,7 @@ class InstapaperActivity final : public Activity {
   uint32_t topLine_ = 0;
   uint32_t lineCount_ = 0;
   uint16_t visibleLines_ = 0;
+  bool needsInitialPlacement_ = false;
   // "%lu / %lu", sized from that format rather than from the page counts a
   // reasonable article produces.
   static constexpr int kPageLabelCap = 2 * toybox::kULongChars + toybox::literalChars(" / ") + 1;
