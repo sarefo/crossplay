@@ -1,6 +1,7 @@
 #include "InstapaperActivity.h"
 
 #include <FontCacheManager.h>
+#include <HalClock.h>
 #include <HalStorage.h>
 #include <Logging.h>
 #include <Memory.h>
@@ -189,12 +190,24 @@ bool InstapaperActivity::doJoinWifi() {
   }
 
   LOG_INF("INSTA", "silently joining saved Wi-Fi '%s'", cred->ssid.c_str());
+  WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
+  WiFi.disconnect(true, true);
+  delay(100);
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
   WiFi.begin(cred->ssid.c_str(), cred->password.empty() ? nullptr : cred->password.c_str());
-  const unsigned long deadline = millis() + 6000;
+  const unsigned long deadline = millis() + 10000;
   while (millis() < deadline) {
     if (WiFi.status() == WL_CONNECTED) {
       LOG_INF("INSTA", "joined '%s'", cred->ssid.c_str());
+      if (halClock.isAvailable() &&
+          (!SETTINGS.clockHasBeenSynced || !clockfloor::trusted(static_cast<int64_t>(std::time(nullptr))))) {
+        if (halClock.syncFromNTP()) {
+          SETTINGS.clockHasBeenSynced = 1;
+          SETTINGS.saveToFile();
+        }
+      }
       WIFI_STORE.setLastConnectedSsid(cred->ssid);
       request(afterWifiStep_, afterWifiMessage_);
       return true;
@@ -625,6 +638,20 @@ bool InstapaperActivity::doSyncStart() {
   // Per sync, not per poll: a miss left over from a previous attempt would
   // spend this one's tolerance before it had lost anything.
   pollMissedSinceMs_ = 0;
+  // Release rendered queue strings while Busy is on screen so internal DRAM
+  // stays as free as possible for Wi-Fi/TCP sockets; finishSync() rebuilds
+  // them via rowsFitted_ = false.
+  rows_.clear();
+  rows_.shrink_to_fit();
+  rowIds_.clear();
+  rowIds_.shrink_to_fit();
+  rowLabels_.clear();
+  rowLabels_.shrink_to_fit();
+  rowSubtitles_.clear();
+  rowSubtitles_.shrink_to_fit();
+  rowValues_.clear();
+  rowValues_.shrink_to_fit();
+  rowsFitted_ = false;
   library_.load();
   std::vector<int64_t> archive;
   for (const instapaper::Article& a : library_.articles()) {
