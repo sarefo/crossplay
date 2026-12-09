@@ -53,6 +53,7 @@ enum : fui::ActionId {
   ActionDisconnectCancel = 330,
   ActionArchiveRow = 331,
   ActionCloseReader = 332,
+  ActionArchiveNext = 333,
 };
 
 // --- The queue -----------------------------------------------------------
@@ -117,6 +118,7 @@ struct ReaderModel {
   const char* pageLabel = "";  // "3 / 12", built by the Activity
   bool canPagePrev = false;
   bool canPageNext = false;
+  bool hasNextArticle = false;
   bool showOverlay = false;
   int16_t margin = toybox::kMargin;
 };
