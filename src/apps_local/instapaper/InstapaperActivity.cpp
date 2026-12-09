@@ -1,19 +1,24 @@
 #include "InstapaperActivity.h"
 
+#include <FontCacheManager.h>
 #include <HalStorage.h>
 #include <Logging.h>
 #include <Memory.h>
 #include <Utf8.h>
 #include <WiFi.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
 
+#include "../../CrossPointSettings.h"
 #include "../../SilentRestart.h"
 #include "../../activities/network/WifiSelectionActivity.h"
+#include "../../activities/reader/ReaderUtils.h"
 #include "../../components/UITheme.h"
+#include "../../fontIds.h"
 #include "../../util/QrUtils.h"
 #include "../ClockFloor.h"
 #include "../Shelf.h"
@@ -93,6 +98,7 @@ void InstapaperActivity::onEnter() {
 
 void InstapaperActivity::onExit() {
   if (phase_ == Phase::Reading && openId_ != 0) saveProgress();
+  restorePortraitOrientation();
   Activity::onExit();
   // The radio has to come down before the activity does. Not ours to put down
   // if Developer Mode brought it up: silentRestart() reboots, and doing that
@@ -145,12 +151,17 @@ void InstapaperActivity::onWifiChosen(const bool connected) {
   request(step_, busyMessage_);
 }
 
+void InstapaperActivity::applyReaderOrientation() { ReaderUtils::applyOrientation(renderer, SETTINGS.orientation); }
+
+void InstapaperActivity::restorePortraitOrientation() { renderer.setOrientation(GfxRenderer::Orientation::Portrait); }
+
 void InstapaperActivity::showQueue() {
   {
     // Scoped, and the repaint is outside it: that is the shape every other
     // caller in this fork uses, and holding a render lock across the call that
     // asks for a render is not a shape worth being the exception to.
     RenderLock lock(*this);
+    restorePortraitOrientation();
     phase_ = Phase::Queue;
     rowsFitted_ = false;
   }
@@ -699,9 +710,11 @@ void InstapaperActivity::openArticle(const int64_t id) {
   // topLine_ is placed in render(), where the line count is finally known:
   // measuring needs a draw target. Marked with needsInitialPlacement_ so that
   // placement completes against the true rendered line count before any save.
+  applyReaderOrientation();
   topLine_ = 0;
   lineCount_ = 0;
   needsInitialPlacement_ = true;
+  pagesUntilFullRefresh_ = 1;
   library_.saveResumeId(id);
   requestUpdate();
 }
@@ -785,10 +798,26 @@ void InstapaperActivity::turnPage(const int delta) {
 // --- Rendering -----------------------------------------------------------
 
 void InstapaperActivity::render(RenderLock&&) {
+  const bool reading = phase_ == Phase::Reading;
+  if (reading) {
+    applyReaderOrientation();
+  } else {
+    restorePortraitOrientation();
+  }
   renderer.clearScreen();
-  // The reading cut in the body slot. This app is a page of text, not a board,
-  // and at the 20px UI cut a 480px panel holds about 28 characters a line.
-  fui::GfxRendererTarget target = toybox::makeTarget(renderer, toybox::readingFaces());
+
+  int readerFont = toybox::kReadingFontId;
+  if (reading) {
+    const int settingFont = SETTINGS.getReaderFontId();
+    if (settingFont != 0) readerFont = settingFont;
+    if (readerFont != lastReaderFontId_) {
+      wrap_ = toybox::WrappedText{};
+      lastReaderFontId_ = readerFont;
+    }
+  }
+  const toybox::Faces faces =
+      reading ? toybox::Faces{NOTOSANS_12_FONT_ID, readerFont, readerFont} : toybox::readingFaces();
+  fui::GfxRendererTarget target = toybox::makeTarget(renderer, faces);
   const fui::DeviceContext device = target.deviceContext();
   const fui::ThemeTokens& tokens = toybox::themeTokens();
   const fui::InputSnapshot noInput{};
@@ -796,6 +825,8 @@ void InstapaperActivity::render(RenderLock&&) {
   toybox::Frame frame(target, device, noInput, interactions_);
   toybox::Screen screen(frame);
 
+  fui::Rect grayBodyRect{};
+  fui::TextStyle grayBodyStyle{};
   const char* what = "Instapaper";
 
   switch (phase_) {
@@ -861,27 +892,15 @@ void InstapaperActivity::render(RenderLock&&) {
     }
 
     case Phase::Reading: {
-      // Measured here because measuring needs a draw target, and measured from
-      // the same rect the text is drawn into: readerBody() is the one function
-      // that owns that rectangle, so a page turn cannot skip a line and the
-      // progress sent to Instapaper is computed against what was really shown.
-      //
-      // It used to wrap the WHOLE article here, on every paint, and then
-      // buildReader() wrapped it again to draw one page of it. Opening a long
-      // read was slow and every page turn was slow again by exactly the same
-      // amount, which is what Mario reported. wrap_ wraps once per opening and
-      // hands both this count and the drawing the same answer; it re-wraps by
-      // itself if anything about the panel, the cut or the text moves under
-      // it, because a count that stopped describing the page would send a
-      // wrong reading position to a real account. See ToyboxWrappedText.h.
-      const fui::Rect body = instapaperui::readerBody(device);
+      const int16_t margin = static_cast<int16_t>(std::max<int>(8, SETTINGS.screenMargin));
+      const fui::Rect body = instapaperui::readerBody(device, margin);
       const int16_t lineHeight = target.lineHeight(tokens.bodyText.font);
       visibleLines_ = fui::textAreaVisibleLines(body, lineHeight);
       instapaperui::ReaderBody bodyText;
       bodyText.text = document_.c_str();
       bodyText.style = tokens.bodyText;
       bodyText.wrap = &wrap_;
-      const uint32_t measured = instapaperui::readerLineCount(target, device, bodyText);
+      const uint32_t measured = instapaperui::readerLineCount(target, device, bodyText, margin);
 
       if (needsInitialPlacement_ && measured > 0) {
         // First paint of this opening (or retry after wrap changed): put the
@@ -903,7 +922,17 @@ void InstapaperActivity::render(RenderLock&&) {
       model.pageLabel = pageLabel_;
       model.canPagePrev = topLine_ > 0;
       model.canPageNext = visibleLines_ > 0 && topLine_ + visibleLines_ < lineCount_;
+      model.margin = margin;
+
+      if (auto* fcm = renderer.getFontCacheManager()) {
+        auto scope = fcm->createPrewarmScope();
+        bodyText.wrap->draw(screen.target(), body, bodyText.text, bodyText.style, model.topLine);
+        scope.endScanAndPrewarm();
+      }
+
       lineCount_ = instapaperui::buildReader(screen, model, bodyText);
+      grayBodyRect = body;
+      grayBodyStyle = bodyText.style;
       if (lineCount_ != measured) {
         LOG_INF("INSTA", "wrap changed under the paint: %lu lines, was %lu", static_cast<unsigned long>(lineCount_),
                 static_cast<unsigned long>(measured));
@@ -1048,10 +1077,23 @@ void InstapaperActivity::render(RenderLock&&) {
   // oversight -- but do not reach for them to explain a key: on the queue the
   // side keys page the list, and the only thing that said otherwise was an
   // inverted row pretending to be a cursor, which is gone.
-  const bool reading = phase_ == Phase::Reading;
   const auto labels = mappedInput.mapLabels("Back", "", reading ? "Prev" : "Up", reading ? "Next" : "Down");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
-  renderer.displayBuffer();
+  if (reading) {
+    ReaderUtils::ReaderRefreshScope refreshScope;
+    const bool useGray =
+        SETTINGS.textAntiAliasing && renderer.grayscaleCapabilities(HalDisplay::GrayscaleMode::Overlay).supported();
+    if (useGray) {
+      ReaderUtils::displayBaseWithRefreshCycle(renderer, pagesUntilFullRefresh_);
+      ReaderUtils::renderAntiAliased(renderer, [&]() {
+        wrap_.draw(target, grayBodyRect, document_.c_str(), grayBodyStyle, topLine_);
+      });
+    } else {
+      ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh_);
+    }
+  } else {
+    renderer.displayBuffer();
+  }
 
   // Stamped AFTER the panel has been written, so the settle window measures
   // from when a person could first have seen this screen rather than from when

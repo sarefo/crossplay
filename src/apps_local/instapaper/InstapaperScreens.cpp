@@ -230,15 +230,20 @@ void buildQueue(toybox::Screen& screen, const QueueModel& model) {
 
 // --- The reader ----------------------------------------------------------
 
-fui::Rect readerBody(const fui::DeviceContext& device) {
-  const int bottom = toybox::kMargin + kFooterHeight + toybox::kGutter;
-  return fui::makeRect(toybox::kMargin, kBodyTop, static_cast<int16_t>(device.width - 2 * toybox::kMargin),
-                       static_cast<int16_t>(device.height - bottom - kBodyTop));
+fui::Rect readerBody(const fui::DeviceContext& device, const int16_t margin) {
+  const int16_t left = static_cast<int16_t>(device.safeArea.left + margin);
+  const int16_t right = static_cast<int16_t>(device.safeArea.right + margin);
+  const int16_t top = static_cast<int16_t>(kBodyTop > device.safeArea.top ? kBodyTop : device.safeArea.top + margin);
+  const int16_t bottom = static_cast<int16_t>(device.safeArea.bottom + toybox::kMargin + kFooterHeight + toybox::kGutter);
+  const int16_t width = static_cast<int16_t>(device.width - left - right);
+  const int16_t height = static_cast<int16_t>(device.height - bottom - top);
+  return fui::makeRect(left, top, width > 0 ? width : 0, height > 0 ? height : 0);
 }
 
-uint32_t readerLineCount(const fui::DrawTarget& target, const fui::DeviceContext& device, ReaderBody& body) {
+uint32_t readerLineCount(const fui::DrawTarget& target, const fui::DeviceContext& device, ReaderBody& body,
+                         const int16_t margin) {
   if (body.wrap == nullptr) return 0;
-  return body.wrap->lineCount(target, readerBody(device).width, body.text, body.style);
+  return body.wrap->lineCount(target, readerBody(device, margin).width, body.text, body.style);
 }
 
 uint32_t buildReader(toybox::Screen& screen, const ReaderModel& model, ReaderBody& body) {
@@ -330,9 +335,10 @@ uint32_t buildReader(toybox::Screen& screen, const ReaderModel& model, ReaderBod
   // and it was paid again on the next turn. The wrap draws the same lines the
   // same way; what it does not do is rediscover them.
   if (body.wrap == nullptr) return 0;
-  body.wrap->draw(screen.target(), readerBody(device), body.text, body.style, model.topLine);
+  const fui::Rect rect = readerBody(device, model.margin);
+  body.wrap->draw(screen.target(), rect, body.text, body.style, model.topLine);
   // Asked AFTER the drawing, and cheap because the wrap has just answered it.
-  return body.wrap->lineCount(screen.target(), readerBody(device).width, body.text, body.style);
+  return body.wrap->lineCount(screen.target(), rect.width, body.text, body.style);
 }
 
 // --- Notices -------------------------------------------------------------
