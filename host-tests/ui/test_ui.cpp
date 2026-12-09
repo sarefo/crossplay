@@ -11535,6 +11535,26 @@ void testTheReaderPagesAndArchives() {
   }
   CHECK(sawBack);
   CHECK(sawArchive);
+
+  // Landscape with bottom bezel safe area: tapping right near the bottom edge
+  // of BACK TO LIST or ARCHIVE must still hit the button rather than falling
+  // through the safe-area margin and dismissing the overlay.
+  Rendered landscapeOverlay;
+  fui::DeviceContext landCtx = device();
+  landCtx.width = 800;
+  landCtx.height = 480;
+  landCtx.safeArea = fui::Insets{8, 12, 16, 12};
+  instapaperui::ReaderBody landBody;
+  landBody.text = landscapeOverlay.bodyText;
+  landBody.style = toybox::themeTokens().bodyText;
+  landBody.wrap = &landscapeOverlay.wrap;
+  const fui::InputSnapshot noInput{};
+  toybox::Frame landFrame(landscapeOverlay.target, landCtx, noInput, landscapeOverlay.interactions);
+  toybox::Screen landScreen(landFrame, toybox::themeTokens());
+  instapaperui::buildReader(landScreen, model, landBody);
+  const int16_t edgeY = static_cast<int16_t>(landCtx.height - 2);
+  CHECK(landscapeOverlay.tap(landCtx.width / 4, edgeY).action == instapaperui::ActionCloseReader);
+  CHECK(landscapeOverlay.tap((landCtx.width * 3) / 4, edgeY).action == instapaperui::ActionArchive);
 }
 
 // ARCHIVE appears in the reader's bottom strip only on the last page, right

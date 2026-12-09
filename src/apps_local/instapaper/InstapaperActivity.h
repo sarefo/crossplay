@@ -96,6 +96,8 @@ class InstapaperActivity final : public Activity {
                        const freeink::ui::TextStyle& style);
   void drawCachedPage(freeink::ui::DrawTarget& target, const freeink::ui::Rect& rect,
                       const freeink::ui::TextStyle& style, int16_t lineHeight) const;
+  void displayReaderPage(freeink::ui::DrawTarget& target, const freeink::ui::Rect& bodyRect,
+                         const freeink::ui::TextStyle& bodyStyle, int16_t lineHeight);
   void applyReaderOrientation();
   void restorePortraitOrientation();
   void archiveCurrent();

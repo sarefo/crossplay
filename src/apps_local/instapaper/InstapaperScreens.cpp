@@ -329,16 +329,25 @@ void buildReaderChrome(toybox::Screen& screen, const ReaderModel& model) {
 
     const int16_t barH = static_cast<int16_t>(kFooterHeight + toybox::kGutter * 2);
     const int16_t barY = static_cast<int16_t>(device.height - device.safeArea.bottom - barH);
-    screen.target().fill(fui::makeRect(0, barY, device.width, barH), fui::Paint::solid(fui::Color::White));
+    screen.target().fill(fui::makeRect(0, barY, device.width, static_cast<int16_t>(device.height - barY)),
+                         fui::Paint::solid(fui::Color::White));
     screen.target().fill(fui::makeRect(0, barY, device.width, toybox::kHairline), fui::Paint::solid(fui::Color::Black));
 
     const int16_t btnY = static_cast<int16_t>(barY + toybox::kGutter);
     const int16_t halfW = static_cast<int16_t>((rect.width - toybox::kGutter) / 2);
+    const int16_t bottomPad = static_cast<int16_t>(toybox::kGutter + device.safeArea.bottom);
+    const int16_t rightPad = static_cast<int16_t>(device.width - (rect.x + rect.width));
+    const int16_t midLeftPad = static_cast<int16_t>(toybox::kGutter / 2);
+    const int16_t midRightPad = static_cast<int16_t>(toybox::kGutter - midLeftPad);
 
+    // Extend both hit rects to the outer edges of the bottom overlay bar (all
+    // the way to device.height and up to barY) so a thumb near the bezel in
+    // landscape never falls through the safe-area margin and dismisses the bar.
     fui::ButtonProps back;
     back.label = "BACK TO LIST";
     back.action = ActionCloseReader;
     back.text = buttonStyle;
+    back.hitPadding = fui::Insets{toybox::kGutter, midLeftPad, bottomPad, rect.x};
     screen.button(back, fui::makeRect(rect.x, btnY, halfW, kFooterHeight));
 
     fui::ButtonProps archive;
@@ -346,6 +355,7 @@ void buildReaderChrome(toybox::Screen& screen, const ReaderModel& model) {
     archive.action = ActionArchive;
     archive.text = buttonStyle;
     archive.styles = toybox::rowStyles();
+    archive.hitPadding = fui::Insets{toybox::kGutter, rightPad, bottomPad, midRightPad};
     screen.button(archive, fui::makeRect(static_cast<int16_t>(rect.x + halfW + toybox::kGutter), btnY,
                                          static_cast<int16_t>(rect.width - halfW - toybox::kGutter), kFooterHeight));
     return;
@@ -366,11 +376,15 @@ void buildReaderChrome(toybox::Screen& screen, const ReaderModel& model) {
                            model.pageLabel, statusStyle);
     }
 
+    const int16_t pillTopPad = static_cast<int16_t>((kReaderStripHeight - pillH) / 2 + kReaderStripGap);
+    const int16_t pillBottomPad = static_cast<int16_t>(device.height - (pillY + pillH));
+    const int16_t pillRightPad = static_cast<int16_t>(device.width - (pillX + pillW));
     fui::ButtonProps archive;
     archive.label = "ARCHIVE";
     archive.action = ActionArchive;
     archive.text = buttonStyle;
     archive.styles = toybox::rowStyles();
+    archive.hitPadding = fui::Insets{pillTopPad, pillRightPad, pillBottomPad, toybox::kGutter};
     screen.button(archive, fui::makeRect(pillX, pillY, pillW, pillH));
     return;
   }
