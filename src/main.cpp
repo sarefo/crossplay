@@ -652,8 +652,15 @@ void enterDeepSleep(bool fromTimeout = false, bool unattended = false) {
     LOG_INF("MAIN", "Live brought a new message; repainting the sleep screen");
     activityManager.goToSleep(fromTimeout);
   }
-  if (!unattended) {
-    instapaper::sleepSync();
+  if (!unattended && instapaper::sleepSync()) {
+    LOG_INF("MAIN", "Power pressed during Instapaper sleep sync; waking back up");
+    if (WiFi.getMode() != WIFI_MODE_NULL) {
+      WiFi.disconnect(true);
+      WiFi.mode(WIFI_OFF);
+    }
+#if !defined(SIMULATOR)
+    esp_restart();
+#endif
   }
 
   if (isQuickResumeSleep) {
