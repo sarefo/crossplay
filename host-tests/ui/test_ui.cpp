@@ -11557,24 +11557,101 @@ void testTheReaderPagesAndArchives() {
   CHECK(landscapeOverlay.tap((landCtx.width * 3) / 4, edgeY).action == instapaperui::ActionArchive);
 }
 
-// ARCHIVE appears in the reader's bottom strip only on the last page, right
-// where a reader finishes the article.
+// The end-of-article action bar lives inside the reserved bottom strip on the
+// last page, offering BACK TO LIST, ARCHIVE, and (when another unread article
+// exists) ARCHIVE & NEXT / NEXT without ever overlapping the last line of text
+// in portrait, landscape, wide margins, or large fonts.
 void testArchiveIsLiveOnTheLastPage() {
-  Rendered out;
-  instapaperui::ReaderModel model = instaArticleModel();
-  model.canPagePrev = true;
-  model.canPageNext = false;
-  buildInstaReader(out, model);
+  const std::string longDoc = longArticle(12u * 1024u);
 
-  const fui::DeviceContext ctx = device();
-  const int16_t stripY = static_cast<int16_t>(ctx.height - 20);
-  bool sawArchive = false;
-  for (int x = toybox::kMargin; x < ctx.width - toybox::kMargin; x += 8) {
-    const fui::ActionEvent event = out.tap(x, stripY);
-    if (event.action == instapaperui::ActionArchive) sawArchive = true;
+  // 1. Last page with NO next article: 2 buttons (BACK TO LIST + ARCHIVE).
+  {
+    Rendered out;
+    instapaperui::ReaderModel model = instaArticleModel();
+    model.canPagePrev = true;
+    model.canPageNext = false;
+    model.hasNextArticle = false;
+    buildInstaReader(out, model);
+
+    const fui::DeviceContext ctx = device();
+    const int16_t stripY = static_cast<int16_t>(ctx.height - 20);
+    bool sawBack = false;
+    bool sawArchive = false;
+    bool sawNext = false;
+    for (int x = toybox::kMargin; x < ctx.width - toybox::kMargin; x += 8) {
+      const fui::ActionId action = out.tap(x, stripY).action;
+      if (action == instapaperui::ActionCloseReader) sawBack = true;
+      if (action == instapaperui::ActionArchive) sawArchive = true;
+      if (action == instapaperui::ActionArchiveNext) sawNext = true;
+    }
+    CHECK(sawBack);
+    CHECK(sawArchive);
+    CHECK(!sawNext);
+    CHECK(drewLabelWhole(out, "ARCHIVE"));
   }
-  CHECK(sawArchive);
-  CHECK(drewLabelWhole(out, "ARCHIVE"));
+
+  // 2. Last page WITH a next article across portrait & landscape, margins, and
+  //    multiple font line heights: 3 buttons, labels fit whole, bottom-edge
+  //    taps work, and body text never touches or overlaps the bottom bar.
+  struct FormatCase {
+    int16_t w;
+    int16_t h;
+    fui::Insets safe;
+    int16_t margin;
+    int16_t lineH;
+  };
+  const FormatCase cases[] = {
+      {800, 480, fui::Insets{8, 12, 16, 12}, 16, 20},
+      {800, 480, fui::Insets{8, 12, 16, 12}, 24, 34},
+      {480, 800, fui::Insets{12, 12, 16, 12}, 30, 20},
+      {480, 800, fui::Insets{12, 12, 16, 12}, 10, 42},
+      {480, 800, fui::Insets{0, 0, 0, 0}, 8, 16},
+  };
+  for (const FormatCase& fc : cases) {
+    Rendered out;
+    out.target.lineH = fc.lineH;
+    out.bodyText = longDoc.c_str();
+    fui::DeviceContext ctx = device();
+    ctx.width = fc.w;
+    ctx.height = fc.h;
+    ctx.safeArea = fc.safe;
+
+    instapaperui::ReaderBody body;
+    body.text = out.bodyText;
+    body.style = toybox::themeTokens().bodyText;
+    body.wrap = &out.wrap;
+    const fui::Rect bodyRect = instapaperui::readerBody(ctx, fc.margin);
+    const uint32_t totalLines = instapaperui::readerLineCount(out.target, ctx, body, fc.margin);
+    const uint16_t visible = fui::textAreaVisibleLines(bodyRect, fc.lineH);
+
+    instapaperui::ReaderModel model = instaArticleModel();
+    model.margin = fc.margin;
+    model.topLine = totalLines > visible ? totalLines - visible : 0;
+    model.canPagePrev = model.topLine > 0;
+    model.canPageNext = false;
+    model.hasNextArticle = true;
+
+    const fui::InputSnapshot noInput{};
+    toybox::Frame frame(out.target, ctx, noInput, out.interactions);
+    toybox::Screen screen(frame, toybox::themeTokens());
+    instapaperui::buildReader(screen, model, body);
+
+    const int16_t edgeY = static_cast<int16_t>(ctx.height - 2);
+    CHECK(out.tap(ctx.width / 6, edgeY).action == instapaperui::ActionCloseReader);
+    CHECK(out.tap(ctx.width / 2, edgeY).action == instapaperui::ActionArchive);
+    CHECK(out.tap((ctx.width * 5) / 6, edgeY).action == instapaperui::ActionArchiveNext);
+    CHECK(drewLabelWhole(out, "BACK TO LIST") || drewLabelWhole(out, "LIST"));
+    CHECK(drewLabelWhole(out, "ARCHIVE"));
+    CHECK(drewLabelWhole(out, "ARCHIVE & NEXT") || drewLabelWhole(out, "NEXT"));
+
+    // Body text must stay strictly above the bottom bar hairline.
+    const int16_t barTop = static_cast<int16_t>(bodyRect.bottom() + 1);
+    for (const auto& run : out.target.texts) {
+      if (run.rect.y < bodyRect.bottom()) {
+        CHECK(run.rect.bottom() < barTop);
+      }
+    }
+  }
 }
 
 // The queue offers a dedicated archive column on the right edge of each row,

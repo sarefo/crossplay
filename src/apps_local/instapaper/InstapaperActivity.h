@@ -100,7 +100,9 @@ class InstapaperActivity final : public Activity {
                          const freeink::ui::TextStyle& bodyStyle, int16_t lineHeight);
   void applyReaderOrientation();
   void restorePortraitOrientation();
+  int64_t nextUnreadArticleId(int64_t currentId) const;
   void archiveCurrent();
+  void archiveAndNext();
   void archiveById(int64_t id);
   void undoArchive();
   void turnPage(int delta);
@@ -175,6 +177,7 @@ class InstapaperActivity final : public Activity {
 
   bool needsInitialPlacement_ = false;
   bool readerOverlayOpen_ = false;
+  bool hasNextArticle_ = false;
   bool progressDirtyOnCard_ = false;
   unsigned long progressSaveAtMs_ = 0;
   int pagesUntilFullRefresh_ = 0;

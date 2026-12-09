@@ -514,6 +514,10 @@ void InstapaperActivity::loop() {
       readerOverlayOpen_ = false;
       archiveCurrent();
       break;
+    case instapaperui::ActionArchiveNext:
+      readerOverlayOpen_ = false;
+      archiveAndNext();
+      break;
     case instapaperui::ActionArchiveRow:
       if (event.value >= 0 && event.value < static_cast<int>(rowIds_.size())) {
         archiveById(rowIds_[static_cast<size_t>(event.value)]);
@@ -870,6 +874,7 @@ void InstapaperActivity::openArticle(const int64_t id) {
   lineCount_ = 0;
   needsInitialPlacement_ = true;
   readerOverlayOpen_ = false;
+  hasNextArticle_ = nextUnreadArticleId(id) != 0;
   pagesUntilFullRefresh_ = 1;
   library_.saveResumeId(id);
   requestUpdate();
@@ -1053,6 +1058,25 @@ void InstapaperActivity::closeArticle() {
   showQueue();
 }
 
+int64_t InstapaperActivity::nextUnreadArticleId(const int64_t currentId) const {
+  const std::vector<const instapaper::Article*> shown = instapaper::visible(library_.articles());
+  if (shown.size() <= 1) return 0;
+  size_t curIdx = shown.size();
+  for (size_t i = 0; i < shown.size(); ++i) {
+    if (shown[i]->id == currentId) {
+      curIdx = i;
+      break;
+    }
+  }
+  const size_t start = curIdx < shown.size() ? curIdx + 1 : 0;
+  for (size_t step = 0; step < shown.size(); ++step) {
+    const instapaper::Article* candidate = shown[(start + step) % shown.size()];
+    if (candidate->id == currentId) continue;
+    if (candidate->renderable && library_.hasArticle(candidate->id)) return candidate->id;
+  }
+  return 0;
+}
+
 void InstapaperActivity::archiveCurrent() {
   // The id is taken BEFORE closing, because closeArticle() clears it -- and
   // closing first is what banks the reading position, so an article archived
@@ -1061,6 +1085,34 @@ void InstapaperActivity::archiveCurrent() {
   if (id == 0) return;
   closeArticle();
   archiveById(id);
+}
+
+void InstapaperActivity::archiveAndNext() {
+  const int64_t id = openId_;
+  if (id == 0) return;
+  const int64_t nextId = nextUnreadArticleId(id);
+  if (nextId == 0) {
+    archiveCurrent();
+    return;
+  }
+  saveProgress(/*writeToCard=*/false);
+  instapaper::Article* article = library_.find(id);
+  if (article != nullptr) {
+    article->archivePending = true;
+  }
+  library_.saveIndex();
+  progressDirtyOnCard_ = false;
+  library_.saveResumeId(0);
+  rowsFitted_ = false;
+  LOG_INF("INSTA", "archive pending for %lld; opening next %lld", static_cast<long long>(id),
+          static_cast<long long>(nextId));
+  openId_ = 0;
+  needsInitialPlacement_ = false;
+  readerOverlayOpen_ = false;
+  cachedLines_.clear();
+  cachedDocId_ = 0;
+  document_.clear();
+  openArticle(nextId);
 }
 
 void InstapaperActivity::archiveById(const int64_t id) {
@@ -1230,6 +1282,7 @@ void InstapaperActivity::render(RenderLock&&) {
       model.pageLabel = pageLabel_;
       model.canPagePrev = topLine_ > 0;
       model.canPageNext = visibleLines_ > 0 && topLine_ + visibleLines_ < lineCount_;
+      model.hasNextArticle = hasNextArticle_;
       model.showOverlay = readerOverlayOpen_;
       model.margin = margin;
 
