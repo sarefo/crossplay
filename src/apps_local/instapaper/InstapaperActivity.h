@@ -91,6 +91,7 @@ class InstapaperActivity final : public Activity {
   void applyReaderOrientation();
   void restorePortraitOrientation();
   void archiveCurrent();
+  void archiveById(int64_t id);
   void undoArchive();
   void turnPage(int delta);
   void showNotice(const char* headline, std::string message, bool unreadable = false);
@@ -151,6 +152,7 @@ class InstapaperActivity final : public Activity {
   uint32_t lineCount_ = 0;
   uint16_t visibleLines_ = 0;
   bool needsInitialPlacement_ = false;
+  bool readerOverlayOpen_ = false;
   int lastReaderFontId_ = 0;
   int pagesUntilFullRefresh_ = 0;
   // "%lu / %lu", sized from that format rather than from the page counts a

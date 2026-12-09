@@ -51,6 +51,8 @@ enum : fui::ActionId {
   ActionAccount = 328,
   ActionDisconnect = 329,
   ActionDisconnectCancel = 330,
+  ActionArchiveRow = 331,
+  ActionCloseReader = 332,
 };
 
 // --- The queue -----------------------------------------------------------
@@ -75,6 +77,10 @@ struct QueueModel {
   // the right end of the footer, opening the disconnect confirm. Left null on
   // an unpaired reader, whose footer is exactly what it always was.
   const freeink::Icon* accountIcon = nullptr;
+  // When non-null, a compact right-hand column of archive buttons is drawn
+  // beside each visible queue row (emitting ActionArchiveRow with the row
+  // index), leaving the rest of the row for opening the article.
+  const freeink::Icon* archiveIcon = nullptr;
 };
 
 void buildQueue(toybox::Screen& screen, const QueueModel& model);
@@ -88,7 +94,7 @@ int16_t queueRowHeight(const fui::DrawTarget& target, const fui::ThemeTokens& to
 // The width a title is actually drawn into, so the Activity can fit it to the
 // same space the component will give it rather than to a second guess at it.
 int16_t queueTitleWidth(const fui::DrawTarget& target, const fui::DeviceContext& device,
-                        const fui::ThemeTokens& tokens);
+                        const fui::ThemeTokens& tokens, bool hasArchiveColumn = false);
 
 // --- The reader ----------------------------------------------------------
 
@@ -111,6 +117,7 @@ struct ReaderModel {
   const char* pageLabel = "";  // "3 / 12", built by the Activity
   bool canPagePrev = false;
   bool canPageNext = false;
+  bool showOverlay = false;
   int16_t margin = toybox::kMargin;
 };
 

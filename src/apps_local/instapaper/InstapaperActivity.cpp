@@ -284,7 +284,12 @@ void InstapaperActivity::loop() {
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
     switch (phase_) {
       case Phase::Reading:
-        closeArticle();
+        if (readerOverlayOpen_) {
+          readerOverlayOpen_ = false;
+          requestUpdate();
+        } else {
+          closeArticle();
+        }
         break;
       case Phase::Pairing:
       case Phase::PairConfirm:
@@ -340,10 +345,23 @@ void InstapaperActivity::loop() {
   // somebody uses the input nobody tested.
   if (phase_ == Phase::Reading) {
     if (mappedInput.wasReleased(MappedInputManager::Button::PageForward)) {
+      readerOverlayOpen_ = false;
       turnPage(1);
       return;
     }
     if (mappedInput.wasReleased(MappedInputManager::Button::PageBack)) {
+      readerOverlayOpen_ = false;
+      turnPage(-1);
+      return;
+    }
+    const auto swipe = mappedInput.wasSwipe();
+    if (swipe == MappedInputManager::SwipeDir::Left) {
+      readerOverlayOpen_ = false;
+      turnPage(1);
+      return;
+    }
+    if (swipe == MappedInputManager::SwipeDir::Right) {
+      readerOverlayOpen_ = false;
       turnPage(-1);
       return;
     }
@@ -403,7 +421,17 @@ void InstapaperActivity::loop() {
       turnPage(1);
       break;
     case instapaperui::ActionArchive:
+      readerOverlayOpen_ = false;
       archiveCurrent();
+      break;
+    case instapaperui::ActionArchiveRow:
+      if (event.value >= 0 && event.value < static_cast<int>(rowIds_.size())) {
+        archiveById(rowIds_[static_cast<size_t>(event.value)]);
+      }
+      break;
+    case instapaperui::ActionCloseReader:
+      readerOverlayOpen_ = false;
+      closeArticle();
       break;
     case instapaperui::ActionUndoArchive:
       undoArchive();
@@ -437,6 +465,25 @@ void InstapaperActivity::loop() {
       showQueue();
       break;
     default:
+      if (phase_ == Phase::Reading) {
+        if (readerOverlayOpen_) {
+          readerOverlayOpen_ = false;
+          requestUpdate();
+        } else {
+          const int w = renderer.getScreenWidth();
+          const int h = renderer.getScreenHeight();
+          const bool inCenter = tapX >= w / 3 && tapX < (w * 2) / 3 && tapY >= h / 3 && tapY < (h * 2) / 3;
+          if (inCenter) {
+            readerOverlayOpen_ = true;
+            requestUpdate();
+          } else {
+            const bool inverted = SETTINGS.pageTurnGesture == CrossPointSettings::INVERTED_TAP ||
+                                  SETTINGS.previousPageGesture == CrossPointSettings::INVERTED_TAP;
+            const bool goNext = inverted ? tapX < (w * 2) / 3 : tapX >= w / 3;
+            turnPage(goNext ? 1 : -1);
+          }
+        }
+      }
       break;
   }
 }
@@ -714,6 +761,7 @@ void InstapaperActivity::openArticle(const int64_t id) {
   topLine_ = 0;
   lineCount_ = 0;
   needsInitialPlacement_ = true;
+  readerOverlayOpen_ = false;
   pagesUntilFullRefresh_ = 1;
   library_.saveResumeId(id);
   requestUpdate();
@@ -739,6 +787,7 @@ void InstapaperActivity::closeArticle() {
   library_.saveResumeId(0);
   openId_ = 0;
   needsInitialPlacement_ = false;
+  readerOverlayOpen_ = false;
   document_.clear();
   document_.shrink_to_fit();
   showQueue();
@@ -751,9 +800,14 @@ void InstapaperActivity::archiveCurrent() {
   const int64_t id = openId_;
   if (id == 0) return;
   closeArticle();
+  archiveById(id);
+}
 
+void InstapaperActivity::archiveById(const int64_t id) {
+  if (id == 0) return;
   instapaper::Article* article = library_.find(id);
   if (article == nullptr) return;
+  if (library_.loadResumeId() == id) library_.saveResumeId(0);
   // Recorded here, sent on the next sync. The intent survives a reboot and is
   // re-sent until the bridge confirms it, which is safe because archiving an
   // already-archived bookmark is a no-op on Instapaper's side. The row
@@ -922,6 +976,7 @@ void InstapaperActivity::render(RenderLock&&) {
       model.pageLabel = pageLabel_;
       model.canPagePrev = topLine_ > 0;
       model.canPageNext = visibleLines_ > 0 && topLine_ + visibleLines_ < lineCount_;
+      model.showOverlay = readerOverlayOpen_;
       model.margin = margin;
 
       if (auto* fcm = renderer.getFontCacheManager()) {
@@ -960,7 +1015,7 @@ void InstapaperActivity::render(RenderLock&&) {
 
         fui::TextStyle titleStyle = tokens.bodyText;
         titleStyle.maxLines = 1;
-        const int16_t titleWidth = instapaperui::queueTitleWidth(target, device, tokens);
+        const int16_t titleWidth = instapaperui::queueTitleWidth(target, device, tokens, /*hasArchiveColumn=*/true);
         for (const instapaper::Article* article : shown) {
           rowIds_.push_back(article->id);
           const char* title = article->title.empty() ? article->domain.c_str() : article->title.c_str();
@@ -1056,6 +1111,7 @@ void InstapaperActivity::render(RenderLock&&) {
       // unpaired reader this stays null and the footer is exactly what it was:
       // a full-width SYNC that starts pairing.
       model.accountIcon = bridge_.paired ? &icon_account_32 : nullptr;
+      model.archiveIcon = &icon_tick_24;
       instapaperui::buildQueue(screen, model);
       what = "Instapaper queue";
       break;
@@ -1081,8 +1137,8 @@ void InstapaperActivity::render(RenderLock&&) {
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   if (reading) {
     ReaderUtils::ReaderRefreshScope refreshScope;
-    const bool useGray =
-        SETTINGS.textAntiAliasing && renderer.grayscaleCapabilities(HalDisplay::GrayscaleMode::Overlay).supported();
+    const bool useGray = !readerOverlayOpen_ && SETTINGS.textAntiAliasing &&
+                         renderer.grayscaleCapabilities(HalDisplay::GrayscaleMode::Overlay).supported();
     if (useGray) {
       ReaderUtils::displayBaseWithRefreshCycle(renderer, pagesUntilFullRefresh_);
       ReaderUtils::renderAntiAliased(renderer, [&]() {

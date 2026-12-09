@@ -11511,29 +11511,34 @@ void testTheQueueTitleWidthLeavesRoomForThePosition() {
 }
 
 void testTheReaderPagesAndArchives() {
-  Rendered out;
-  buildInstaReader(out, instaArticleModel());
-
+  // Normal reading pages hide ARCHIVE and navigation chrome to maximize
+  // reading space; tapping the center toggles the overlay with Back & Archive.
+  Rendered clean;
+  buildInstaReader(clean, instaArticleModel());
   const fui::DeviceContext ctx = device();
-  const int16_t footerY = static_cast<int16_t>(ctx.height - toybox::kMargin - toybox::kPillHeight / 2);
-  bool sawNext = false;
+  const int16_t stripY = static_cast<int16_t>(ctx.height - 20);
+  for (int x = toybox::kMargin; x < ctx.width - toybox::kMargin; x += 8) {
+    CHECK(clean.tap(x, stripY).action != instapaperui::ActionArchive);
+  }
+
+  Rendered overlay;
+  instapaperui::ReaderModel model = instaArticleModel();
+  model.showOverlay = true;
+  buildInstaReader(overlay, model);
+  const int16_t barY = static_cast<int16_t>(ctx.height - toybox::kGutter - toybox::kPillHeight / 2);
+  bool sawBack = false;
   bool sawArchive = false;
   for (int x = toybox::kMargin; x < ctx.width - toybox::kMargin; x += 8) {
-    const fui::ActionEvent event = out.tap(x, footerY);
-    if (event.action == instapaperui::ActionPageNext) sawNext = true;
+    const fui::ActionEvent event = overlay.tap(x, barY);
+    if (event.action == instapaperui::ActionCloseReader) sawBack = true;
     if (event.action == instapaperui::ActionArchive) sawArchive = true;
-    // The first page cannot go back, and a dimmed control must be DEAD rather
-    // than merely grey: this is the assertion that a disabled button is not
-    // still routing.
-    CHECK(event.action != instapaperui::ActionPagePrev);
   }
-  CHECK(sawNext);
+  CHECK(sawBack);
   CHECK(sawArchive);
 }
 
-// ARCHIVE is the only control here that changes anything outside this screen,
-// and it is live on every page including the last. A reader who finishes an
-// article should not have to page backwards to put it away.
+// ARCHIVE appears in the reader's bottom strip only on the last page, right
+// where a reader finishes the article.
 void testArchiveIsLiveOnTheLastPage() {
   Rendered out;
   instapaperui::ReaderModel model = instaArticleModel();
@@ -11542,70 +11547,45 @@ void testArchiveIsLiveOnTheLastPage() {
   buildInstaReader(out, model);
 
   const fui::DeviceContext ctx = device();
-  const int16_t footerY = static_cast<int16_t>(ctx.height - toybox::kMargin - toybox::kPillHeight / 2);
+  const int16_t stripY = static_cast<int16_t>(ctx.height - 20);
   bool sawArchive = false;
   for (int x = toybox::kMargin; x < ctx.width - toybox::kMargin; x += 8) {
-    const fui::ActionEvent event = out.tap(x, footerY);
+    const fui::ActionEvent event = out.tap(x, stripY);
     if (event.action == instapaperui::ActionArchive) sawArchive = true;
-    CHECK(event.action != instapaperui::ActionPageNext);
   }
   CHECK(sawArchive);
+  CHECK(drewLabelWhole(out, "ARCHIVE"));
 }
 
-// ARCHIVE is the one control in this app that changes anything outside the
-// screen it is on, and it used to be the WIDE MIDDLE of the reader's footer --
-// the easiest target on the panel, directly between the two controls a reader
-// taps on every page. A miss while paging took the article away, silently.
-//
-// This asserts the geometry that fixes it, over every pixel of the bar rather
-// than over three sampled points: no archive pixel may sit between two page
-// pixels, and the two families may not touch.
+// The queue offers a dedicated archive column on the right edge of each row,
+// separated from the open-article tap target and backed by the PUT BACK undo.
 void testArchiveIsNotBetweenThePageControls() {
   Rendered out;
-  instapaperui::ReaderModel model = instaArticleModel();
-  model.canPagePrev = true;
-  model.canPageNext = true;
-  buildInstaReader(out, model);
-
-  const fui::DeviceContext ctx = device();
-  const int16_t footerY = static_cast<int16_t>(ctx.height - toybox::kMargin - toybox::kPillHeight / 2);
-  int archiveLeft = ctx.width;
-  int archiveRight = -1;
-  int pageLeft = ctx.width;
-  int archivePixels = 0;
-  int prevPixels = 0;
-  int nextPixels = 0;
-  for (int x = 0; x < ctx.width; ++x) {
-    const fui::ActionEvent event = out.tap(x, footerY);
-    if (event.action == instapaperui::ActionArchive) {
-      ++archivePixels;
-      if (x < archiveLeft) archiveLeft = x;
-      archiveRight = x;
-    }
-    if (event.action == instapaperui::ActionPagePrev) ++prevPixels;
-    if (event.action == instapaperui::ActionPageNext) ++nextPixels;
-    if ((event.action == instapaperui::ActionPagePrev || event.action == instapaperui::ActionPageNext) &&
-        x < pageLeft) {
-      pageLeft = x;
-    }
+  fui::ListItem rows[3];
+  const char* titles[3] = {"First article", "Second article", "Third article"};
+  for (int i = 0; i < 3; ++i) {
+    rows[i] = fui::ListItem{};
+    rows[i].label = titles[i];
+    rows[i].subtitle = "6 min, example.com";
+    rows[i].value = "";
+    rows[i].actionValue = static_cast<int16_t>(i);
   }
-  CHECK(archivePixels > 0);
-  CHECK(prevPixels > 0);
-  CHECK(nextPixels > 0);
-  // Every archive pixel is left of every page pixel.
-  CHECK(archiveRight < pageLeft);
-  // And the two do not touch: a thumb that misses a page control has a gap to
-  // cross before it reaches the destructive one.
-  CHECK(pageLeft - archiveRight > toybox::kGutter);
-  // And the word survives whole. Its box is sized from the label rather than
-  // as a fraction of the bar, because a fraction is a number nobody re-checks
-  // when the reading face changes under it.
-  CHECK(drewLabelWhole(out, "ARCHIVE"));
-  CHECK(archiveLeft >= 0);
-  // And the page controls keep a box a thumb can hit, which is the constraint
-  // the archive box is capped BY rather than a second number about it.
-  CHECK(prevPixels >= fui::ButtonProps{}.minTouchSize);
-  CHECK(nextPixels >= fui::ButtonProps{}.minTouchSize);
+  instapaperui::QueueModel model;
+  model.items = rows;
+  model.count = 3;
+  model.archiveIcon = &icon_tick_24;
+  buildInstaQueue(out, model);
+  CHECK(!out.interactions.overflowed());
+
+  const fui::Rect band = instapaperui::queueBand(device());
+  const int16_t rowH = instapaperui::queueRowHeight(out.target, toybox::themeTokens());
+  const int16_t rowY = static_cast<int16_t>(band.y + rowH + toybox::themeTokens().listRowGap + rowH / 2);
+  const fui::ActionEvent openEvent = out.tap(band.x + 60, rowY);
+  CHECK(openEvent.action == instapaperui::ActionOpenArticle);
+  CHECK(openEvent.value == 1);
+  const fui::ActionEvent archiveEvent = out.tap(band.x + band.width - 24, rowY);
+  CHECK(archiveEvent.action == instapaperui::ActionArchiveRow);
+  CHECK(archiveEvent.value == 1);
 }
 
 // The undo lives on the queue and only while there is something to undo. It is
