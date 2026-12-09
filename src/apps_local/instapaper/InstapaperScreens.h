@@ -134,6 +134,11 @@ struct ReaderModel {
 // nothing on screen to say so. Take this value; do not keep the earlier one.
 uint32_t buildReader(toybox::Screen& screen, const ReaderModel& model, ReaderBody& body);
 
+// Draws just the reader's chrome (slim status strip, last-page ARCHIVE pill,
+// or center-tap overlay) without re-wrapping or drawing the body text. Used
+// when the Activity renders the body from its own cached line index.
+void buildReaderChrome(toybox::Screen& screen, const ReaderModel& model);
+
 // The article's length in lines, wrapped to the width the reader will really
 // draw it at. The Activity needs it before it can say which page it is on and
 // what reading position to send back to Instapaper. Same object, same rect and
