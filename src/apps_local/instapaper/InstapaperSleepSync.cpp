@@ -32,7 +32,7 @@ namespace {
 constexpr const char* kTag = "INSTASLP";
 constexpr int64_t kStaleSeconds = 30 * 60;  // 30 minutes
 constexpr int kMinBatteryPercent = 15;
-constexpr uint32_t kJoinTimeoutMs = 4000;
+constexpr uint32_t kJoinTimeoutMs = 6000;
 constexpr uint32_t kPollIntervalMs = 1000;
 constexpr uint32_t kTotalBudgetMs = 25000;
 
@@ -114,7 +114,12 @@ struct SleepRadioGuard {
     yieldedDevMode = true;
 
     LOG_INF(kTag, "joining '%s' for sleep sync", cred->ssid.c_str());
+    WiFi.persistent(false);
     WiFi.mode(WIFI_STA);
+    WiFi.disconnect(true, true);
+    delay(100);
+    WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+    WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
     WiFi.begin(cred->ssid.c_str(), cred->password.empty() ? nullptr : cred->password.c_str());
     broughtRadioUp = true;
 
