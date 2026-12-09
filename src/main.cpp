@@ -90,6 +90,7 @@ static constexpr uint64_t kTimerWakeMicros = static_cast<uint64_t>(CROSSPLAY_TIM
 #define CROSSPLAY_SLEEP_NORETURN [[noreturn]]
 #endif
 
+#include "apps_local/instapaper/InstapaperSleepSync.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "network/DeviceReport.h"
@@ -650,6 +651,9 @@ void enterDeepSleep(bool fromTimeout = false, bool unattended = false) {
   if (liveRepaintNeeded) {
     LOG_INF("MAIN", "Live brought a new message; repainting the sleep screen");
     activityManager.goToSleep(fromTimeout);
+  }
+  if (!unattended) {
+    instapaper::sleepSync();
   }
 
   if (isQuickResumeSleep) {
