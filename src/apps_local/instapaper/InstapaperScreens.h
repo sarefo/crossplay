@@ -111,6 +111,7 @@ struct ReaderModel {
   const char* pageLabel = "";  // "3 / 12", built by the Activity
   bool canPagePrev = false;
   bool canPageNext = false;
+  int16_t margin = toybox::kMargin;
 };
 
 // The body is passed rather than kept, and by reference, so a caller cannot
@@ -131,12 +132,13 @@ uint32_t buildReader(toybox::Screen& screen, const ReaderModel& model, ReaderBod
 // what reading position to send back to Instapaper. Same object, same rect and
 // same style as the drawing, so the two cannot disagree about where a line
 // ends -- which is the whole reason readerBody() is exported.
-uint32_t readerLineCount(const fui::DrawTarget& target, const fui::DeviceContext& device, ReaderBody& body);
+uint32_t readerLineCount(const fui::DrawTarget& target, const fui::DeviceContext& device, ReaderBody& body,
+                         int16_t margin = toybox::kMargin);
 
 // Where the reader's text goes. Exported for the same reason as queueBand():
 // the Activity pages by counting the lines that fit in this exact rect, and a
 // second copy of the geometry is how a page turn starts skipping a line.
-fui::Rect readerBody(const fui::DeviceContext& device);
+fui::Rect readerBody(const fui::DeviceContext& device, int16_t margin = toybox::kMargin);
 
 // --- Notices: loading, failure, an empty queue, an unreadable article -----
 
