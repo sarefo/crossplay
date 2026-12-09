@@ -134,12 +134,19 @@ class InstapaperActivity final : public Activity {
   std::string pendingUser_;
 
   // A sync, in flight.
+  struct PendingDownload {
+    int64_t id = 0;
+    std::string hash;
+    uint32_t bytes = 0;
+  };
   std::string jobId_;
-  instapaper::SyncSummary summary_;
-  std::vector<int64_t> toDownload_;
+  std::vector<PendingDownload> toDownload_;
   size_t downloadIndex_ = 0;
   int downloaded_ = 0;
   int downloadFailures_ = 0;
+  int lastArchived_ = 0;
+  int lastFailed_ = 0;
+  int lastWithheld_ = 0;
   int syncCycle_ = 0;
   int totalDownloaded_ = 0;
   int totalDownloadFailures_ = 0;

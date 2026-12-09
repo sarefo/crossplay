@@ -675,9 +675,21 @@ bool InstapaperActivity::doSyncStart() {
   // been set had its stamps cleared two lines up, and syncStart carries a
   // position only when it has one.
   sentPositions_ = 0;
-  for (const instapaper::Article& a : have) {
+  for (instapaper::Article& a : have) {
     if (a.progressDirty && a.progress > 0.0f && a.progressAt > 0) ++sentPositions_;
+    // syncStart only sends id, hash, progress, progressAt; drop titles/domains
+    // and unload the full library before opening TLS so large queues (100+
+    // articles) do not exhaust internal DRAM.
+    a.title.clear();
+    a.title.shrink_to_fit();
+    a.domain.clear();
+    a.domain.shrink_to_fit();
+    a.sha.clear();
+    a.sha.shrink_to_fit();
   }
+  toDownload_.clear();
+  toDownload_.shrink_to_fit();
+  library_.unload();
   // The intent is on its way up; taking it back locally from here would leave
   // the card and the account disagreeing about an article the service has
   // already been told to archive.
@@ -700,14 +712,15 @@ bool InstapaperActivity::doSyncStart() {
 
 bool InstapaperActivity::doSyncPoll() {
   std::string message;
-  const std::string status = sync_.syncStatus(bridge_, jobId_, summary_, message);
+  instapaper::SyncSummary summary;
+  const std::string status = sync_.syncStatus(bridge_, jobId_, summary, message);
   if (status == "done") {
     // The whole merge is one pure function, and it decides what to fetch and
     // what to delete. See InstapaperIndex.h.
     library_.load();
     const instapaper::MergePlan plan =
-        instapaper::mergeSummary(library_.articles(), instapaper::deliveredArticles(summary_), summary_.deleteIds,
-                                 summary_.archived, library_.presentIds());
+        instapaper::mergeSummary(library_.articles(), instapaper::deliveredArticles(summary), summary.deleteIds,
+                                 summary.archived, library_.presentIds());
     for (const int64_t id : plan.drop) library_.removeArticle(id);
     // The index is saved BEFORE the downloads, on purpose. A download that
     // fails leaves a row whose text is missing, and the next sync's
@@ -715,7 +728,18 @@ bool InstapaperActivity::doSyncPoll() {
     // order loses the metadata for anything that did arrive.
     library_.saveIndex();
 
-    toDownload_ = plan.download;
+    toDownload_.clear();
+    toDownload_.reserve(plan.download.size());
+    for (const int64_t id : plan.download) {
+      const instapaper::Article* article = library_.find(id);
+      if (article == nullptr) continue;
+      toDownload_.push_back(PendingDownload{id, article->hash, instapaper::deliveredBytes(summary, id)});
+    }
+    lastArchived_ = static_cast<int>(summary.archived.size());
+    lastFailed_ = summary.failed;
+    lastWithheld_ = summary.withheld;
+    library_.unload();
+
     downloadIndex_ = 0;
     downloaded_ = 0;
     downloadFailures_ = 0;
@@ -761,28 +785,29 @@ bool InstapaperActivity::doSyncPoll() {
 
 bool InstapaperActivity::doDownload() {
   if (downloadIndex_ >= toDownload_.size()) {
+    toDownload_.clear();
+    toDownload_.shrink_to_fit();
     finishSync();
     return true;
   }
-  const int64_t id = toDownload_[downloadIndex_++];
-  const instapaper::Article* article = library_.find(id);
-  if (article != nullptr) {
-    std::string message;
-    const uint32_t bytes = instapaper::deliveredBytes(summary_, id);
-    const std::string part = library_.partPathFor(id);
-    if (sync_.downloadToPart(bridge_, *article, bytes, part, &cancelDownload_, message)) {
-      // Renamed only once the whole file is on the card, so a failed or
-      // interrupted download can never be read as an article.
-      if (library_.commitPart(id)) {
-        ++downloaded_;
-      } else {
-        ++downloadFailures_;
-      }
+  const PendingDownload item = toDownload_[downloadIndex_++];
+  instapaper::Article stub;
+  stub.id = item.id;
+  stub.hash = item.hash;
+  std::string message;
+  const std::string part = library_.partPathFor(item.id);
+  if (sync_.downloadToPart(bridge_, stub, item.bytes, part, &cancelDownload_, message)) {
+    // Renamed only once the whole file is on the card, so a failed or
+    // interrupted download can never be read as an article.
+    if (library_.commitPart(item.id)) {
+      ++downloaded_;
     } else {
-      library_.discardPart(id);
       ++downloadFailures_;
-      LOG_ERR("INSTA", "article %lld did not arrive: %s", static_cast<long long>(id), message.c_str());
     }
+  } else {
+    library_.discardPart(item.id);
+    ++downloadFailures_;
+    LOG_ERR("INSTA", "article %lld did not arrive: %s", static_cast<long long>(item.id), message.c_str());
   }
   std::snprintf(busyDetail_, sizeof(busyDetail_), "%d of %d", static_cast<int>(downloadIndex_),
                 static_cast<int>(toDownload_.size()));
@@ -794,9 +819,9 @@ void InstapaperActivity::finishSync() {
   ++syncCycle_;
   totalDownloaded_ += downloaded_;
   totalDownloadFailures_ += downloadFailures_;
-  totalArchived_ += static_cast<int>(summary_.archived.size());
+  totalArchived_ += lastArchived_;
   totalSentPositions_ += sentPositions_;
-  totalFailed_ += summary_.failed;
+  totalFailed_ += lastFailed_;
 
   bridge_.lastSyncAt = static_cast<int64_t>(std::time(nullptr));
   library_.saveBridgeState(bridge_);
@@ -807,7 +832,7 @@ void InstapaperActivity::finishSync() {
   // bridge's 6 syncs / 5 min rate limit) so the reader doesn't have to tap
   // SYNC repeatedly after saving many articles.
   constexpr int kMaxAutoCycles = 4;
-  if (summary_.withheld > 0 && syncCycle_ < kMaxAutoCycles && WiFi.status() == WL_CONNECTED) {
+  if (lastWithheld_ > 0 && syncCycle_ < kMaxAutoCycles && WiFi.status() == WL_CONNECTED) {
     busyDetail_[0] = '\0';
     request(Step::SyncStart, "SYNCING MORE");
     return;
@@ -844,8 +869,8 @@ void InstapaperActivity::finishSync() {
   } else if (used < static_cast<int>(sizeof(body))) {
     used += std::snprintf(body + used, sizeof(body) - used, " %d new or updated.", totalDownloaded_);
   }
-  if (summary_.withheld > 0 && used > 0 && used < static_cast<int>(sizeof(body))) {
-    used += std::snprintf(body + used, sizeof(body) - used, " %d more next sync.", summary_.withheld);
+  if (lastWithheld_ > 0 && used > 0 && used < static_cast<int>(sizeof(body))) {
+    used += std::snprintf(body + used, sizeof(body) - used, " %d more next sync.", lastWithheld_);
   }
   if (totalFailed_ > 0 && used > 0 && used < static_cast<int>(sizeof(body))) {
     used += std::snprintf(body + used, sizeof(body) - used, " %d Instapaper could not prepare.", totalFailed_);
