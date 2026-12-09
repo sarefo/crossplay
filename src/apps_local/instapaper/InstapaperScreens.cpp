@@ -62,12 +62,14 @@ fui::TextStyle plain(const fui::FontId font, const fui::TextAlign align = fui::T
 fui::TextStyle rowSubtitleStyle(const fui::ThemeTokens& tokens) {
   fui::TextStyle subtitle = tokens.smallText;
   subtitle.font = toybox::kTileFont;
-  // FONT_SLOT_SMALL is 0, and textStyleUnset() reads a style whose font is 0
-  // and whose every other field is default as "the caller did not set this",
-  // so Screen::list() would put the theme's value back and the row would draw
-  // at full size. Naming the alignment the component applies anyway is what
-  // marks this style as owned.
+  // FONT_SLOT_SMALL is 0, and textStyleUnset() treats (font=0, align=Left,
+  // color=Black, maxLines=1, bold=false) as "caller did not set this" and
+  // replaces it with theme.smallText (which is bodyText at 40px!). Setting
+  // DarkGray marks this style as explicitly owned AND keeps subtitles visually
+  // secondary at 21px.
   subtitle.align = fui::TextAlign::Left;
+  subtitle.color = fui::Color::DarkGray;
+  subtitle.maxLines = 1;
   return subtitle;
 }
 
@@ -230,6 +232,8 @@ void buildQueue(toybox::Screen& screen, const QueueModel& model) {
   list.selectedIndex = static_cast<int16_t>(model.selected);
   list.action = ActionOpenArticle;
   list.rowHeight = rowH;
+  list.rowGap = screen.theme().listRowGap;
+  list.sidePadding = screen.theme().listSidePadding;
   list.labelText = screen.theme().bodyText;
   list.labelText.maxLines = 1;
   list.subtitleText = rowSubtitleStyle(screen.theme());
@@ -238,21 +242,28 @@ void buildQueue(toybox::Screen& screen, const QueueModel& model) {
   // value. That balance is right for a settings row with a short value; here
   // the title is the content and the position is a footnote.
   list.balanceWrappedLabelWithValue = false;
+  const fui::Rect listOrigin = screen.body();
   screen.list(list, static_cast<int16_t>(band.height), fui::LayoutAnchor::Top);
 
   if (model.archiveIcon != nullptr) {
-    const int16_t rowGap = screen.theme().listRowGap;
-    const int visible = fui::listVisibleRows(band, rowH, rowGap);
+    const int16_t rowGap = list.rowGap;
     const int16_t btnX = static_cast<int16_t>(band.x + band.width - kQueueArchiveSide);
-    for (int r = 0; r < visible && (model.topIndex + r) < model.count; ++r) {
-      const int16_t rowY = static_cast<int16_t>(band.y + r * (rowH + rowGap));
+    const int16_t listWidth = static_cast<int16_t>(band.width - kQueueArchiveCol);
+    int16_t cursorY = listOrigin.y;
+    const int16_t limitY = static_cast<int16_t>(listOrigin.y + band.height);
+    for (int idx = model.topIndex; idx < model.count; ++idx) {
+      const fui::ListRowLayout layout =
+          fui::measureListRow(screen.target(), screen.frame().assets(), listWidth, list, model.items[idx]);
+      const int16_t itemH = layout.height;
+      if (cursorY + itemH > limitY) break;
       fui::ButtonProps archive;
       archive.icon = fui::bitmapFromIcon(*model.archiveIcon);
       archive.iconSize = 24;
       archive.action = ActionArchiveRow;
-      archive.value = static_cast<int16_t>(model.topIndex + r);
+      archive.value = static_cast<int16_t>(idx);
       archive.styles = toybox::rowStyles();
-      screen.button(archive, fui::makeRect(btnX, rowY, kQueueArchiveSide, rowH));
+      screen.button(archive, fui::makeRect(btnX, cursorY, kQueueArchiveSide, itemH));
+      cursorY = static_cast<int16_t>(cursorY + itemH + rowGap);
     }
   }
 }
@@ -275,12 +286,9 @@ uint32_t readerLineCount(const fui::DrawTarget& target, const fui::DeviceContext
   return body.wrap->lineCount(target, readerBody(device, margin).width, body.text, body.style);
 }
 
-uint32_t buildReader(toybox::Screen& screen, const ReaderModel& model, ReaderBody& body) {
-  if (body.wrap == nullptr) return 0;
+void buildReaderChrome(toybox::Screen& screen, const ReaderModel& model) {
   const fui::DeviceContext& device = screen.device();
   const fui::Rect rect = readerBody(device, model.margin);
-  body.wrap->draw(screen.target(), rect, body.text, body.style, model.topLine);
-  const uint32_t totalLines = body.wrap->lineCount(screen.target(), rect.width, body.text, body.style);
 
   // Use the small slot for reader chrome so labels stay crisp regardless of
   // how large the user's ebook reader font size is.
@@ -340,7 +348,7 @@ uint32_t buildReader(toybox::Screen& screen, const ReaderModel& model, ReaderBod
     archive.styles = toybox::rowStyles();
     screen.button(archive, fui::makeRect(static_cast<int16_t>(rect.x + halfW + toybox::kGutter), btnY,
                                          static_cast<int16_t>(rect.width - halfW - toybox::kGutter), kFooterHeight));
-    return totalLines;
+    return;
   }
 
   if (!model.canPageNext) {
@@ -364,7 +372,7 @@ uint32_t buildReader(toybox::Screen& screen, const ReaderModel& model, ReaderBod
     archive.text = buttonStyle;
     archive.styles = toybox::rowStyles();
     screen.button(archive, fui::makeRect(pillX, pillY, pillW, pillH));
-    return totalLines;
+    return;
   }
 
   // Normal reading page: slim single-line status strip (title left, page right)
@@ -383,6 +391,15 @@ uint32_t buildReader(toybox::Screen& screen, const ReaderModel& model, ReaderBod
     screen.target().text(fui::makeRect(static_cast<int16_t>(rect.x + rect.width - pageW), statusY, pageW, statusH),
                          model.pageLabel, statusRight);
   }
+}
+
+uint32_t buildReader(toybox::Screen& screen, const ReaderModel& model, ReaderBody& body) {
+  if (body.wrap == nullptr) return 0;
+  const fui::DeviceContext& device = screen.device();
+  const fui::Rect rect = readerBody(device, model.margin);
+  body.wrap->draw(screen.target(), rect, body.text, body.style, model.topLine);
+  const uint32_t totalLines = body.wrap->lineCount(screen.target(), rect.width, body.text, body.style);
+  buildReaderChrome(screen, model);
   return totalLines;
 }
 

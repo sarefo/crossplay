@@ -98,7 +98,11 @@ void InstapaperActivity::onEnter() {
 }
 
 void InstapaperActivity::onExit() {
-  if (phase_ == Phase::Reading && openId_ != 0) saveProgress();
+  if (phase_ == Phase::Reading && openId_ != 0) {
+    saveProgress(/*writeToCard=*/true);
+  } else if (progressDirtyOnCard_) {
+    flushProgressToCard();
+  }
   restorePortraitOrientation();
   Activity::onExit();
   // The radio has to come down before the activity does. Not ours to put down
@@ -346,6 +350,12 @@ void InstapaperActivity::loop() {
     (void)ok;
     requestUpdate();
     return;
+  }
+
+  // Flush debounced reading-position writes once the reader pauses turning
+  // pages, so rapid tapping never stalls on SD card I/O.
+  if (progressDirtyOnCard_ && static_cast<long>(millis() - progressSaveAtMs_) >= 0) {
+    flushProgressToCard();
   }
 
   // Back is read BEFORE the pairing poll, because that poll sleeps: checking
@@ -844,6 +854,8 @@ void InstapaperActivity::openArticle(const int64_t id) {
   // measuring needs a draw target. Marked with needsInitialPlacement_ so that
   // placement completes against the true rendered line count before any save.
   applyReaderOrientation();
+  cachedLines_.clear();
+  cachedDocId_ = 0;
   topLine_ = 0;
   lineCount_ = 0;
   needsInitialPlacement_ = true;
@@ -853,27 +865,81 @@ void InstapaperActivity::openArticle(const int64_t id) {
   requestUpdate();
 }
 
-void InstapaperActivity::saveProgress() {
-  if (openId_ == 0 || lineCount_ == 0 || visibleLines_ == 0 || needsInitialPlacement_) return;
+void InstapaperActivity::saveProgress(const bool writeToCard) {
+  if (openId_ == 0 || lineCount_ == 0 || visibleLines_ == 0 || needsInitialPlacement_) {
+    if (writeToCard && progressDirtyOnCard_) flushProgressToCard();
+    return;
+  }
   instapaper::Article* article = library_.find(openId_);
   if (article == nullptr) return;
   const float progress = instapaper::progressFor(topLine_, visibleLines_, lineCount_);
-  if (std::fabs(progress - article->progress) <= 0.0005f) return;
-  const uint32_t stamp = nowOrZero();
-  article->progress = progress;
-  article->progressAt = stamp;
-  article->progressDirty = stamp > 0;
+  if (std::fabs(progress - article->progress) > 0.0005f) {
+    const uint32_t stamp = nowOrZero();
+    article->progress = progress;
+    article->progressAt = stamp;
+    article->progressDirty = stamp > 0;
+    progressDirtyOnCard_ = true;
+  }
+  if (writeToCard && progressDirtyOnCard_) {
+    flushProgressToCard();
+  }
+}
+
+void InstapaperActivity::flushProgressToCard() {
+  if (!progressDirtyOnCard_) return;
   library_.saveIndex();
+  progressDirtyOnCard_ = false;
+}
+
+void InstapaperActivity::ensureLineCache(const fui::DrawTarget& target, const int fontId, const int16_t width,
+                                         const fui::TextStyle& style) {
+  if (cachedDocId_ == openId_ && cachedFontId_ == fontId && cachedBodyWidth_ == width && !cachedLines_.empty()) {
+    return;
+  }
+  cachedLines_.clear();
+  cachedDocId_ = openId_;
+  cachedFontId_ = fontId;
+  cachedBodyWidth_ = width;
+  if (document_.empty() || width <= 0) return;
+  fui::textAreaWalk(target, width, document_.c_str(), style, [&](const uint32_t, const fui::TextAreaLine& ln) {
+    cachedLines_.push_back(LineSpan{ln.start, static_cast<uint16_t>(ln.len)});
+  });
+}
+
+void InstapaperActivity::drawCachedPage(fui::DrawTarget& target, const fui::Rect& rect, const fui::TextStyle& style,
+                                        const int16_t lineHeight) const {
+  if (rect.empty() || lineHeight <= 0 || cachedLines_.empty()) return;
+  const uint16_t visible = static_cast<uint16_t>(rect.height / lineHeight);
+  if (visible == 0) return;
+
+  fui::TextStyle lineStyle = style;
+  lineStyle.maxLines = 1;
+  lineStyle.align = fui::TextAlign::Left;
+
+  char buf[224];
+  for (uint16_t i = 0; i < visible; ++i) {
+    const uint32_t idx = topLine_ + i;
+    if (idx >= cachedLines_.size()) break;
+    const LineSpan& span = cachedLines_[idx];
+    const uint16_t n = span.len < 220 ? span.len : 220;
+    std::memcpy(buf, document_.c_str() + span.start, n);
+    buf[n] = '\0';
+    const int16_t y = static_cast<int16_t>(rect.y + i * lineHeight);
+    target.text(fui::Rect{rect.x, y, rect.width, lineHeight}, buf, lineStyle);
+  }
 }
 
 void InstapaperActivity::closeArticle() {
   // Persist the current reading position before leaving, then clear the resume
   // marker because the reader deliberately returned to the queue.
-  saveProgress();
+  saveProgress(/*writeToCard=*/true);
   library_.saveResumeId(0);
   openId_ = 0;
   needsInitialPlacement_ = false;
   readerOverlayOpen_ = false;
+  cachedLines_.clear();
+  cachedLines_.shrink_to_fit();
+  cachedDocId_ = 0;
   document_.clear();
   document_.shrink_to_fit();
   showQueue();
@@ -931,8 +997,11 @@ void InstapaperActivity::turnPage(const int delta) {
   const uint32_t nextTop = instapaper::turnedTopLine(topLine_, visibleLines_, lineCount_, delta);
   if (nextTop == topLine_) return;
   topLine_ = nextTop;
-  saveProgress();
+  // Kick off the render immediately; persist index.tsv once the user pauses
+  // paging (or immediately on close/sleep) so SD writes never add page latency.
   requestUpdate();
+  saveProgress(/*writeToCard=*/false);
+  if (progressDirtyOnCard_) progressSaveAtMs_ = millis() + 1500;
 }
 
 // --- Rendering -----------------------------------------------------------
@@ -950,10 +1019,6 @@ void InstapaperActivity::render(RenderLock&&) {
   if (reading) {
     const int settingFont = SETTINGS.getReaderFontId();
     if (settingFont != 0) readerFont = settingFont;
-    if (readerFont != lastReaderFontId_) {
-      wrap_ = toybox::WrappedText{};
-      lastReaderFontId_ = readerFont;
-    }
   }
   const toybox::Faces faces =
       reading ? toybox::Faces{NOTOSANS_12_FONT_ID, readerFont, readerFont} : toybox::readingFaces();
@@ -967,6 +1032,7 @@ void InstapaperActivity::render(RenderLock&&) {
 
   fui::Rect grayBodyRect{};
   fui::TextStyle grayBodyStyle{};
+  int16_t grayLineHeight = 0;
   const char* what = "Instapaper";
 
   switch (phase_) {
@@ -1036,20 +1102,14 @@ void InstapaperActivity::render(RenderLock&&) {
       const fui::Rect body = instapaperui::readerBody(device, margin);
       const int16_t lineHeight = target.lineHeight(tokens.bodyText.font);
       visibleLines_ = fui::textAreaVisibleLines(body, lineHeight);
-      instapaperui::ReaderBody bodyText;
-      bodyText.text = document_.c_str();
-      bodyText.style = tokens.bodyText;
-      bodyText.wrap = &wrap_;
-      const uint32_t measured = instapaperui::readerLineCount(target, device, bodyText, margin);
 
-      if (needsInitialPlacement_ && measured > 0) {
-        // First paint of this opening (or retry after wrap changed): put the
-        // reader back where they were against the measured line count.
-        lineCount_ = measured;
+      ensureLineCache(target, readerFont, body.width, tokens.bodyText);
+      lineCount_ = static_cast<uint32_t>(cachedLines_.size());
+
+      if (needsInitialPlacement_ && lineCount_ > 0) {
         const instapaper::Article* article = library_.find(openId_);
         if (article != nullptr) topLine_ = instapaper::topLineFor(article->progress, visibleLines_, lineCount_);
-      } else {
-        lineCount_ = measured;
+        needsInitialPlacement_ = false;
       }
 
       const instapaper::Pages pages = instapaper::pagesFor(topLine_, visibleLines_, lineCount_);
@@ -1067,20 +1127,15 @@ void InstapaperActivity::render(RenderLock&&) {
 
       if (auto* fcm = renderer.getFontCacheManager()) {
         auto scope = fcm->createPrewarmScope();
-        bodyText.wrap->draw(screen.target(), body, bodyText.text, bodyText.style, model.topLine);
+        drawCachedPage(target, body, tokens.bodyText, lineHeight);
         scope.endScanAndPrewarm();
       }
 
-      lineCount_ = instapaperui::buildReader(screen, model, bodyText);
+      drawCachedPage(target, body, tokens.bodyText, lineHeight);
+      instapaperui::buildReaderChrome(screen, model);
       grayBodyRect = body;
-      grayBodyStyle = bodyText.style;
-      if (lineCount_ != measured) {
-        LOG_INF("INSTA", "wrap changed under the paint: %lu lines, was %lu", static_cast<unsigned long>(lineCount_),
-                static_cast<unsigned long>(measured));
-        requestUpdate();
-      } else if (lineCount_ > 0) {
-        needsInitialPlacement_ = false;
-      }
+      grayBodyStyle = tokens.bodyText;
+      grayLineHeight = lineHeight;
       what = "Instapaper reader";
       break;
     }
@@ -1223,13 +1278,97 @@ void InstapaperActivity::render(RenderLock&&) {
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   if (reading) {
     ReaderUtils::ReaderRefreshScope refreshScope;
-    const bool useGray = !readerOverlayOpen_ && SETTINGS.textAntiAliasing &&
-                         renderer.grayscaleCapabilities(HalDisplay::GrayscaleMode::Overlay).supported();
-    if (useGray) {
+    const auto grayscale = renderer.grayscaleCapabilities(HalDisplay::GrayscaleMode::Overlay);
+    const bool useGray = !readerOverlayOpen_ && SETTINGS.textAntiAliasing && grayscale.supported();
+    const bool tiledGray = useGray && grayscale.stripUploads;
+    const bool overlapRefresh = tiledGray && grayscale.asyncBase;
+    const bool combinedBase = tiledGray && grayscale.base == HalDisplay::GrayscaleBase::Combined;
+    auto renderGrayBody = [&]() { drawCachedPage(target, grayBodyRect, grayBodyStyle, grayLineHeight); };
+
+    if (tiledGray) {
+      if (combinedBase) {
+        ReaderUtils::displayBaseWithRefreshCycle(renderer, pagesUntilFullRefresh_);
+      } else if (pagesUntilFullRefresh_ <= 1) {
+        renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+        renderer.preconditionGrayscale();
+        pagesUntilFullRefresh_ = SETTINGS.getRefreshFrequency();
+      } else if (overlapRefresh) {
+        ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh_, /*async=*/true);
+      } else {
+        renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
+        --pagesUntilFullRefresh_;
+      }
+
+      constexpr int kStripRows = 80;
+      const int gh = renderer.getDisplayHeight();
+      const int gwBytes = renderer.getDisplayWidthBytes();
+      const size_t planeBytes = static_cast<size_t>(gwBytes) * gh;
+      auto renderPlane = [&](const bool lsb, uint8_t* buf) {
+        renderer.setRenderMode(lsb ? GfxRenderer::GRAYSCALE_LSB : GfxRenderer::GRAYSCALE_MSB);
+        for (int y = 0; y < gh; y += kStripRows) {
+          const int rows = (gh - y < kStripRows) ? (gh - y) : kStripRows;
+          renderer.beginStripTarget(buf + static_cast<size_t>(y) * gwBytes, y, rows);
+          renderer.clearScreen(0x00);
+          renderGrayBody();
+          renderer.endStripTarget();
+        }
+      };
+
+      constexpr size_t kHeadroom = 60000;
+      constexpr size_t kMaxBlockReserve = 16 * 1024;
+      const auto fits = [planeBytes] {
+        return ESP.getFreeHeap() >= planeBytes + kHeadroom &&
+               ESP.getMaxAllocHeap() >= planeBytes + kMaxBlockReserve;
+      };
+      auto lsbBuf = (overlapRefresh && fits()) ? makeUniqueNoThrow<uint8_t[]>(planeBytes) : nullptr;
+      auto msbBuf = (lsbBuf && fits()) ? makeUniqueNoThrow<uint8_t[]>(planeBytes) : nullptr;
+
+      if (lsbBuf) {
+        renderPlane(true, lsbBuf.get());
+        if (msbBuf) renderPlane(false, msbBuf.get());
+        renderer.waitRefreshComplete();
+        renderer.writeGrayscalePlaneStrip(true, lsbBuf.get(), 0, gh);
+        if (msbBuf) {
+          renderer.writeGrayscalePlaneStrip(false, msbBuf.get(), 0, gh);
+        } else {
+          renderPlane(false, lsbBuf.get());
+          renderer.writeGrayscalePlaneStrip(false, lsbBuf.get(), 0, gh);
+        }
+        renderer.displayGrayBuffer();
+        renderer.setRenderMode(GfxRenderer::BW);
+        renderer.cleanupGrayscaleWithFrameBuffer();
+      } else {
+        auto scratch = makeUniqueNoThrow<uint8_t[]>(static_cast<size_t>(gwBytes) * kStripRows);
+        renderer.waitRefreshComplete();
+        if (scratch) {
+          renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
+          for (int y = 0; y < gh; y += kStripRows) {
+            const int rows = (gh - y < kStripRows) ? (gh - y) : kStripRows;
+            renderer.beginStripTarget(scratch.get(), y, rows);
+            renderer.clearScreen(0x00);
+            renderGrayBody();
+            renderer.endStripTarget();
+            renderer.writeGrayscalePlaneStrip(true, scratch.get(), y, rows);
+          }
+          renderer.setRenderMode(GfxRenderer::GRAYSCALE_MSB);
+          for (int y = 0; y < gh; y += kStripRows) {
+            const int rows = (gh - y < kStripRows) ? (gh - y) : kStripRows;
+            renderer.beginStripTarget(scratch.get(), y, rows);
+            renderer.clearScreen(0x00);
+            renderGrayBody();
+            renderer.endStripTarget();
+            renderer.writeGrayscalePlaneStrip(false, scratch.get(), y, rows);
+          }
+          renderer.displayGrayBuffer();
+          renderer.setRenderMode(GfxRenderer::BW);
+          renderer.cleanupGrayscaleWithFrameBuffer();
+        } else if (overlapRefresh || combinedBase) {
+          renderer.cleanupGrayscaleWithFrameBuffer();
+        }
+      }
+    } else if (useGray) {
       ReaderUtils::displayBaseWithRefreshCycle(renderer, pagesUntilFullRefresh_);
-      ReaderUtils::renderAntiAliased(renderer, [&]() {
-        wrap_.draw(target, grayBodyRect, document_.c_str(), grayBodyStyle, topLine_);
-      });
+      ReaderUtils::renderAntiAliased(renderer, renderGrayBody);
     } else {
       ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh_);
     }
