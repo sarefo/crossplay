@@ -66,6 +66,7 @@ class InstapaperActivity final : public Activity {
   // The next thing the loop should do. One step per pass; see decision 2.
   enum class Step : uint8_t {
     None,
+    JoinWifi,
     PairStart,
     PairPoll,
     SyncStart,
@@ -74,6 +75,8 @@ class InstapaperActivity final : public Activity {
   };
 
   void onWifiChosen(bool connected);
+  void launchWifiPicker();
+  bool doJoinWifi();
   // Announce on screen, then act on the following pass.
   void request(Step next, const char* busyMessage);
   void needNetwork(Step next, const char* busyMessage);
@@ -128,6 +131,14 @@ class InstapaperActivity final : public Activity {
   size_t downloadIndex_ = 0;
   int downloaded_ = 0;
   int downloadFailures_ = 0;
+  int syncCycle_ = 0;
+  int totalDownloaded_ = 0;
+  int totalDownloadFailures_ = 0;
+  int totalArchived_ = 0;
+  int totalSentPositions_ = 0;
+  int totalFailed_ = 0;
+  Step afterWifiStep_ = Step::None;
+  const char* afterWifiMessage_ = "";
   // When contact with the bridge was first lost, or 0 while polls are getting
   // through. See doSyncPoll: the job outlives a lost packet, so the sync does.
   uint32_t pollMissedSinceMs_ = 0;
