@@ -70,17 +70,27 @@ void identify(freeink::SecureHttpClient& http, const std::string& url) {
   for (int i = 0; i < n; ++i) http.addHeader(report[i].name, report[i].value);
 }
 
-// TLS wants ~35KB free with a 20KB block (the KOSync numbers, measured with
-// the same wolfSSL build). Callers free what they can first; this is the last
-// line of defense, not the plan.
+// TLS wants ~35KB free with a 20KB block in internal DRAM on non-PSRAM boards
+// (the KOSync numbers, measured with the same wolfSSL build). On PSRAM boards
+// wolfSSL's allocator runs in PSRAM (useWolfsslPsramAllocators), so internal
+// DRAM only needs headroom for Wi-Fi/TCP buffers while PSRAM holds TLS state.
 bool insufficientHeap(const Endpoint& endpoint, std::string& message) {
   const uint32_t freeHeap = ESP.getFreeHeap();
   const uint32_t maxBlock = ESP.getMaxAllocHeap();
+#if defined(BOARD_HAS_PSRAM)
+  const uint32_t freePsram = ESP.getFreePsram();
+  if (freeHeap < 16000 || maxBlock < 8000 || (freePsram > 0 && freePsram < 40000)) {
+    LOG_ERR(endpoint.tag, "heap too low for TLS: free=%u block=%u psram=%u", freeHeap, maxBlock, freePsram);
+    message = "Not enough memory free to sync right now. Leave the app and open it again.";
+    return true;
+  }
+#else
   if (freeHeap < 35000 || maxBlock < 20000) {
     LOG_ERR(endpoint.tag, "heap too low for TLS: free=%u block=%u", freeHeap, maxBlock);
     message = "Not enough memory free to sync right now. Leave the app and open it again.";
     return true;
   }
+#endif
   return false;
 }
 
