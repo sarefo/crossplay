@@ -199,9 +199,16 @@ bool sleepSync() {
     if (a.archivePending) archive.push_back(a.id);
   }
   std::vector<Article> have = composeHave(library.articles(), library.presentIds());
-  if (!clockTrusted) {
-    for (Article& a : have) a.progressAt = 0;
+  for (Article& a : have) {
+    if (!clockTrusted) a.progressAt = 0;
+    a.title.clear();
+    a.title.shrink_to_fit();
+    a.domain.clear();
+    a.domain.shrink_to_fit();
+    a.sha.clear();
+    a.sha.shrink_to_fit();
   }
+  library.unload();
 
   Sync sync;
   std::string jobId;
@@ -211,6 +218,10 @@ bool sleepSync() {
     LOG_ERR(kTag, "syncStart failed: %s", message.c_str());
     return wake.check();
   }
+  have.clear();
+  have.shrink_to_fit();
+  archive.clear();
+  archive.shrink_to_fit();
 
   SyncSummary summary;
   std::string status;
@@ -236,14 +247,33 @@ bool sleepSync() {
     return wake.check();
   }
 
+  library.load();
   const MergePlan plan = mergeSummary(library.articles(), deliveredArticles(summary), summary.deleteIds,
                                       summary.archived, library.presentIds());
   for (const int64_t id : plan.drop) library.removeArticle(id);
   library.saveIndex();
 
+  struct PendingDownload {
+    int64_t id = 0;
+    std::string hash;
+    uint32_t bytes = 0;
+  };
+  std::vector<PendingDownload> toDownload;
+  toDownload.reserve(plan.download.size());
+  for (const int64_t id : plan.download) {
+    const Article* article = library.find(id);
+    if (article == nullptr) continue;
+    toDownload.push_back(PendingDownload{id, article->hash, deliveredBytes(summary, id)});
+  }
+  const int archivedCount = static_cast<int>(summary.archived.size());
+  const int droppedCount = static_cast<int>(plan.drop.size());
+  const int withheldCount = summary.withheld;
+  summary = SyncSummary{};
+  library.unload();
+
   int downloaded = 0;
   bool cancel = false;
-  for (const int64_t id : plan.download) {
+  for (const PendingDownload& item : toDownload) {
     if (wake.check()) {
       LOG_INF(kTag, "power pressed during downloads; waking back up after %d", downloaded);
       break;
@@ -252,22 +282,22 @@ bool sleepSync() {
       LOG_INF(kTag, "sleep sync hit time budget after %d downloads; rest next sync", downloaded);
       break;
     }
-    const Article* article = library.find(id);
-    if (article == nullptr) continue;
-    const uint32_t bytes = deliveredBytes(summary, id);
-    const std::string part = library.partPathFor(id);
-    if (sync.downloadToPart(bridge, *article, bytes, part, &cancel, message)) {
-      if (library.commitPart(id)) ++downloaded;
+    Article stub;
+    stub.id = item.id;
+    stub.hash = item.hash;
+    const std::string part = library.partPathFor(item.id);
+    if (sync.downloadToPart(bridge, stub, item.bytes, part, &cancel, message)) {
+      if (library.commitPart(item.id)) ++downloaded;
     } else {
-      library.discardPart(id);
-      LOG_ERR(kTag, "article %lld download failed: %s", static_cast<long long>(id), message.c_str());
+      library.discardPart(item.id);
+      LOG_ERR(kTag, "article %lld download failed: %s", static_cast<long long>(item.id), message.c_str());
     }
   }
 
   bridge.lastSyncAt = static_cast<int64_t>(std::time(nullptr));
   library.saveBridgeState(bridge);
-  LOG_INF(kTag, "sleep sync done: %d downloaded, %d archived, %d dropped, %d withheld", downloaded,
-          static_cast<int>(summary.archived.size()), static_cast<int>(plan.drop.size()), summary.withheld);
+  LOG_INF(kTag, "sleep sync done: %d downloaded, %d archived, %d dropped, %d withheld", downloaded, archivedCount,
+          droppedCount, withheldCount);
   return wake.check();
 #endif
 }
