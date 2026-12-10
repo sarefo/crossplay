@@ -11601,10 +11601,8 @@ void testArchiveIsLiveOnTheLastPage() {
     int16_t lineH;
   };
   const FormatCase cases[] = {
-      {800, 480, fui::Insets{8, 12, 16, 12}, 16, 20},
-      {800, 480, fui::Insets{8, 12, 16, 12}, 24, 34},
-      {480, 800, fui::Insets{12, 12, 16, 12}, 30, 20},
-      {480, 800, fui::Insets{12, 12, 16, 12}, 10, 42},
+      {800, 480, fui::Insets{8, 12, 16, 12}, 16, 20},  {800, 480, fui::Insets{8, 12, 16, 12}, 24, 34},
+      {480, 800, fui::Insets{12, 12, 16, 12}, 30, 20}, {480, 800, fui::Insets{12, 12, 16, 12}, 10, 42},
       {480, 800, fui::Insets{0, 0, 0, 0}, 8, 16},
   };
   for (const FormatCase& fc : cases) {
