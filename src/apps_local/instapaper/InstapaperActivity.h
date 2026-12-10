@@ -214,7 +214,9 @@ class InstapaperActivity final : public Activity {
   bool rowsFitted_ = false;
   int topIndex_ = 0;
   int visibleRows_ = 0;
-  char lastSyncLabel_[24] = "";
+  static constexpr int kHeaderMetaCap =
+      toybox::kIntChars + toybox::literalChars(" | ") + 2 * toybox::kIntChars + toybox::literalChars(":") + 1;
+  char lastSyncLabel_[kHeaderMetaCap] = "";
 
   Phase phase_ = Phase::Queue;
   Step step_ = Step::None;

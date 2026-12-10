@@ -145,6 +145,7 @@ bool Library::loadBridgeState(BridgeState& out) const {
   out.token = doc["token"] | "";
   out.lastSyncAt = doc["lastSyncAt"] | static_cast<int64_t>(0);
   out.user = doc["user"] | "";
+  out.oldestFirst = doc["oldestFirst"] | false;
   out.paired = !out.token.empty();
   return out.paired;
 }
@@ -155,6 +156,7 @@ bool Library::saveBridgeState(const BridgeState& state) const {
   doc["token"] = state.token;
   if (state.lastSyncAt > 0) doc["lastSyncAt"] = state.lastSyncAt;
   if (!state.user.empty()) doc["user"] = state.user;
+  if (state.oldestFirst) doc["oldestFirst"] = true;
   std::string raw;
   serializeJson(doc, raw);
   return writeAtomically(kBridge, raw);
