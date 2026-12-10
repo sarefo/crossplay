@@ -105,6 +105,9 @@ void InstapaperActivity::onExit() {
   } else if (progressDirtyOnCard_) {
     flushProgressToCard();
   }
+  if (auto* fcm = renderer.getFontCacheManager()) {
+    fcm->releaseSdFontCaches();
+  }
   restorePortraitOrientation();
   Activity::onExit();
   // The radio has to come down before the activity does. Not ours to put down
@@ -690,6 +693,10 @@ bool InstapaperActivity::doSyncStart() {
   toDownload_.clear();
   toDownload_.shrink_to_fit();
   library_.unload();
+  if (auto* fcm = renderer.getFontCacheManager()) {
+    fcm->releaseSdFontCaches();
+    fcm->clearCache();
+  }
   // The intent is on its way up; taking it back locally from here would leave
   // the card and the account disagreeing about an article the service has
   // already been told to archive.
@@ -1107,6 +1114,9 @@ void InstapaperActivity::closeArticle() {
   cachedDocId_ = 0;
   document_.clear();
   document_.shrink_to_fit();
+  if (auto* fcm = renderer.getFontCacheManager()) {
+    fcm->releaseSdFontCaches();
+  }
   showQueue();
 }
 
