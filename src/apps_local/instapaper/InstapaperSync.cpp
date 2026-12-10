@@ -45,10 +45,10 @@ constexpr bridge::Endpoint kEndpoint = {
 };
 
 int request(const char* method, const std::string& path, const std::string& token, const std::string& body,
-            std::string& response, std::string& message) {
+            std::string& response, std::string& message, const uint32_t timeoutMs = 30000) {
   return bridge::request(kEndpoint, method, path, token,
                          body.empty() ? nullptr : reinterpret_cast<const uint8_t*>(body.data()), body.size(), response,
-                         message);
+                         message, nullptr, timeoutMs);
 }
 
 // A 401 means this reader is no longer paired, and it is the one status worth
@@ -121,7 +121,7 @@ void Sync::pairAbandon(const std::string& pollToken, const std::string& deviceTo
 }
 
 bool Sync::syncStart(const BridgeState& state, const std::vector<Article>& have, const std::vector<int64_t>& archive,
-                     std::string& jobId, std::string& message) {
+                     std::string& jobId, std::string& message, const uint32_t timeoutMs) {
   unpaired = false;
   // Build the JSON payload directly into one pre-reserved buffer rather than
   // keeping an ArduinoJson tree alive across the TLS call. On PSRAM boards
@@ -163,7 +163,7 @@ bool Sync::syncStart(const BridgeState& state, const std::vector<Article>& have,
   body += "]}";
 
   std::string response;
-  const int status = request("POST", "/api/sync", state.token, body, response, message);
+  const int status = request("POST", "/api/sync", state.token, body, response, message, timeoutMs);
   body.clear();
   body.shrink_to_fit();
   if (status == 0) return false;
@@ -184,9 +184,9 @@ bool Sync::syncStart(const BridgeState& state, const std::vector<Article>& have,
 }
 
 std::string Sync::syncStatus(const BridgeState& state, const std::string& jobId, SyncSummary& out,
-                             std::string& message) {
+                             std::string& message, const uint32_t timeoutMs) {
   std::string response;
-  const int status = request("GET", "/api/sync/status?job=" + jobId, state.token, "", response, message);
+  const int status = request("GET", "/api/sync/status?job=" + jobId, state.token, "", response, message, timeoutMs);
   if (status == 0) return "";
   if (refusedForToken(status, *this, message)) return "error";
   if (status != 200) {

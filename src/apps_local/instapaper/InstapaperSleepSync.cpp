@@ -32,9 +32,10 @@ namespace {
 constexpr const char* kTag = "INSTASLP";
 constexpr int64_t kStaleSeconds = 30 * 60;  // 30 minutes
 constexpr int kMinBatteryPercent = 15;
-constexpr uint32_t kJoinTimeoutMs = 6000;
+constexpr uint32_t kJoinTimeoutMs = 5000;
 constexpr uint32_t kPollIntervalMs = 1000;
-constexpr uint32_t kTotalBudgetMs = 25000;
+constexpr uint32_t kHttpTimeoutMs = 8000;
+constexpr uint32_t kTotalBudgetMs = 15000;
 
 int readBatteryPercent() {
 #if defined(SIMULATOR)
@@ -116,10 +117,6 @@ struct SleepRadioGuard {
     LOG_INF(kTag, "joining '%s' for sleep sync", cred->ssid.c_str());
     WiFi.persistent(false);
     WiFi.mode(WIFI_STA);
-    WiFi.disconnect(true, true);
-    delay(100);
-    WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
-    WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
     WiFi.begin(cred->ssid.c_str(), cred->password.empty() ? nullptr : cred->password.c_str());
     broughtRadioUp = true;
 
@@ -213,7 +210,7 @@ bool sleepSync() {
   Sync sync;
   std::string jobId;
   std::string message;
-  if (!sync.syncStart(bridge, have, archive, jobId, message)) {
+  if (!sync.syncStart(bridge, have, archive, jobId, message, kHttpTimeoutMs)) {
     if (sync.unpaired) library.clearBridgeState();
     LOG_ERR(kTag, "syncStart failed: %s", message.c_str());
     return wake.check();
@@ -230,7 +227,7 @@ bool sleepSync() {
       LOG_INF(kTag, "power pressed during poll; waking back up");
       return true;
     }
-    status = sync.syncStatus(bridge, jobId, summary, message);
+    status = sync.syncStatus(bridge, jobId, summary, message, kHttpTimeoutMs);
     if (status == "done") break;
     if (status == "error") {
       if (sync.unpaired) library.clearBridgeState();
