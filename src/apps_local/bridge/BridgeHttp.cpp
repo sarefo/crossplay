@@ -10,6 +10,9 @@
 
 #if defined(FREEINK_NET_WOLFSSL)
 #include <SecureHttpClient.h>
+#if defined(BOARD_HAS_PSRAM)
+#include <esp_heap_caps.h>
+#endif
 
 // One bundle for every bridge behind the same tunnel. See BridgeHttp.h.
 #include "../study/StudySyncRoots.h"
@@ -78,7 +81,7 @@ bool insufficientHeap(const Endpoint& endpoint, std::string& message) {
   const uint32_t freeHeap = ESP.getFreeHeap();
   const uint32_t maxBlock = ESP.getMaxAllocHeap();
 #if defined(BOARD_HAS_PSRAM)
-  const uint32_t freePsram = ESP.getFreePsram();
+  const uint32_t freePsram = static_cast<uint32_t>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
   LOG_INF(endpoint.tag, "TLS preflight: free=%u block=%u psram=%u", freeHeap, maxBlock, freePsram);
   if (freePsram > 0) {
     // wolfSSL runs in PSRAM via useWolfsslPsramAllocators(), so internal DRAM
@@ -86,7 +89,12 @@ bool insufficientHeap(const Endpoint& endpoint, std::string& message) {
     // Mode's control server is resident).
     if (freeHeap < 6000 || maxBlock < 2048 || freePsram < 65536) {
       LOG_ERR(endpoint.tag, "heap too low for TLS: free=%u block=%u psram=%u", freeHeap, maxBlock, freePsram);
-      message = "Not enough memory free to sync right now. Leave the app and open it again.";
+      char diag[144];
+      std::snprintf(diag, sizeof(diag),
+                    "Not enough memory free to sync right now (%uK free, %uK block, %uK PSRAM).",
+                    static_cast<unsigned>(freeHeap / 1024), static_cast<unsigned>(maxBlock / 1024),
+                    static_cast<unsigned>(freePsram / 1024));
+      message = diag;
       return true;
     }
     return false;
@@ -94,7 +102,10 @@ bool insufficientHeap(const Endpoint& endpoint, std::string& message) {
 #endif
   if (freeHeap < 35000 || maxBlock < 20000) {
     LOG_ERR(endpoint.tag, "heap too low for TLS: free=%u block=%u", freeHeap, maxBlock);
-    message = "Not enough memory free to sync right now. Leave the app and open it again.";
+    char diag[128];
+    std::snprintf(diag, sizeof(diag), "Not enough memory free to sync right now (%uK free, %uK block).",
+                  static_cast<unsigned>(freeHeap / 1024), static_cast<unsigned>(maxBlock / 1024));
+    message = diag;
     return true;
   }
   return false;
