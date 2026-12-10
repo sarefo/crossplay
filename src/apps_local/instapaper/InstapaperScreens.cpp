@@ -186,6 +186,29 @@ void buildQueue(toybox::Screen& screen, const QueueModel& model) {
     sync.action = ActionSync;
     screen.button(sync, fui::makeRect(static_cast<int16_t>(toybox::kMargin + undoWidth + toybox::kGutter), footerY,
                                       static_cast<int16_t>(barWidth - undoWidth - toybox::kGutter), kFooterHeight));
+  } else if (model.sortLabel != nullptr && model.sortLabel[0] != '\0') {
+    // SYNC keeps its left edge (the primary-action home a thumb learns); the
+    // compact sort toggle ("NEW" / "OLD") sits immediately to its right, next
+    // to the account button.
+    const fui::TextStyle& buttonLabel = screen.theme().bodyText;
+    const int16_t sortMax = static_cast<int16_t>((barWidth - toybox::kGutter) / 3);
+    int16_t sortWidth = static_cast<int16_t>(
+        screen.target().measureText(buttonLabel.font, model.sortLabel, buttonLabel).width + toybox::kMargin * 2);
+    if (sortWidth < kFooterHeight) sortWidth = kFooterHeight;
+    if (sortWidth > sortMax) sortWidth = sortMax;
+    const int16_t syncWidth = static_cast<int16_t>(barWidth - sortWidth - toybox::kGutter);
+
+    fui::ButtonProps sync;
+    sync.label = "SYNC";
+    sync.action = ActionSync;
+    screen.button(sync, fui::makeRect(toybox::kMargin, footerY, syncWidth, kFooterHeight));
+
+    fui::ButtonProps sortBtn;
+    sortBtn.label = model.sortLabel;
+    sortBtn.action = ActionToggleSort;
+    sortBtn.styles = toybox::rowStyles();
+    screen.button(sortBtn, fui::makeRect(static_cast<int16_t>(toybox::kMargin + syncWidth + toybox::kGutter), footerY,
+                                         sortWidth, kFooterHeight));
   } else {
     fui::ButtonProps sync;
     sync.label = "SYNC";

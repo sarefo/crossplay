@@ -11671,8 +11671,11 @@ void testArchiveIsNotBetweenThePageControls() {
   model.items = rows;
   model.count = 3;
   model.archiveIcon = &icon_tick_24;
+  model.sortLabel = "NEW";
+  model.accountIcon = &icon_account_32;
   buildInstaQueue(out, model);
   CHECK(!out.interactions.overflowed());
+  CHECK(drewText(out, "NEW"));
 
   const fui::Rect band = instapaperui::queueBand(device());
   const int16_t rowH = instapaperui::queueRowHeight(out.target, toybox::themeTokens());
@@ -11683,6 +11686,21 @@ void testArchiveIsNotBetweenThePageControls() {
   const fui::ActionEvent archiveEvent = out.tap(band.x + band.width - 24, rowY);
   CHECK(archiveEvent.action == instapaperui::ActionArchiveRow);
   CHECK(archiveEvent.value == 1);
+
+  const fui::DeviceContext ctx = device();
+  const int16_t footerY = static_cast<int16_t>(ctx.height - toybox::kMargin - toybox::kPillHeight / 2);
+  bool sawSync = false;
+  bool sawSort = false;
+  bool sawAccount = false;
+  for (int x = toybox::kMargin; x < ctx.width - toybox::kMargin; x += 8) {
+    const fui::ActionId action = out.tap(x, footerY).action;
+    if (action == instapaperui::ActionSync) sawSync = true;
+    if (action == instapaperui::ActionToggleSort) sawSort = true;
+    if (action == instapaperui::ActionAccount) sawAccount = true;
+  }
+  CHECK(sawSync);
+  CHECK(sawSort);
+  CHECK(sawAccount);
 }
 
 // The undo lives on the queue and only while there is something to undo. It is

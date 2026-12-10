@@ -32,6 +32,8 @@ struct BridgeState {
   // learns it once, at pair-confirm, and otherwise never shows it. Empty on a
   // device paired before this column existed, which the screen tolerates.
   std::string user;
+  // Queue display order preference: false = newest first (default), true = oldest first.
+  bool oldestFirst = false;
 };
 
 class Library {

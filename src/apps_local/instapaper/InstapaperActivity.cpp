@@ -8,6 +8,7 @@
 #include <Utf8.h>
 #include <WiFi.h>
 #if defined(FREEINK_NET_WOLFSSL)
+#include <TrustedTime.h>
 #include <esp_heap_caps.h>
 #include <esp_mac.h>
 #endif
@@ -252,6 +253,21 @@ bool InstapaperActivity::doJoinWifi() {
   const unsigned long deadline = millis() + 15000;
   while (static_cast<long>(deadline - millis()) > 0) {
     if (WiFi.status() == WL_CONNECTED) {
+      // Wait for DHCP IP assignment and a brief settle before opening TLS so
+      // the first POST right after a cold association does not drop on DNS/ARP.
+      const unsigned long ipDeadline = millis() + 2000;
+      while (WiFi.localIP() == IPAddress(0, 0, 0, 0) && static_cast<long>(ipDeadline - millis()) > 0) {
+        mappedInput.update();
+        if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+          WiFi.disconnect(true);
+          WiFi.mode(WIFI_OFF);
+          devmode::resume();
+          showQueue();
+          return false;
+        }
+        delay(50);
+      }
+      delay(300);
       LOG_INF("INSTA", "joined '%s' (rssi=%d)", cred->ssid.c_str(), static_cast<int>(WiFi.RSSI()));
       if (halClock.isAvailable() &&
           (!SETTINGS.clockHasBeenSynced || !clockfloor::trusted(static_cast<int64_t>(std::time(nullptr))))) {
@@ -260,6 +276,7 @@ bool InstapaperActivity::doJoinWifi() {
           SETTINGS.saveToFile();
         }
       }
+      trustedtime::startSync();
       WIFI_STORE.setLastConnectedSsid(cred->ssid);
       devmode::resume();
       request(afterWifiStep_, afterWifiMessage_);
@@ -595,6 +612,13 @@ void InstapaperActivity::loop() {
       if (event.value >= 0 && event.value < static_cast<int>(rowIds_.size())) {
         archiveById(rowIds_[static_cast<size_t>(event.value)]);
       }
+      break;
+    case instapaperui::ActionToggleSort:
+      bridge_.oldestFirst = !bridge_.oldestFirst;
+      library_.saveBridgeState(bridge_);
+      topIndex_ = 0;
+      rowsFitted_ = false;
+      requestUpdate();
       break;
     case instapaperui::ActionCloseReader:
       readerOverlayOpen_ = false;
@@ -1178,7 +1202,8 @@ void InstapaperActivity::closeArticle() {
 }
 
 int64_t InstapaperActivity::nextUnreadArticleId(const int64_t currentId) const {
-  const std::vector<const instapaper::Article*> shown = instapaper::visible(library_.articles());
+  std::vector<const instapaper::Article*> shown = instapaper::visible(library_.articles());
+  if (bridge_.oldestFirst) std::reverse(shown.begin(), shown.end());
   if (shown.size() <= 1) return 0;
   size_t curIdx = shown.size();
   for (size_t i = 0; i < shown.size(); ++i) {
@@ -1427,7 +1452,8 @@ void InstapaperActivity::render(RenderLock&&) {
         // change rather than per paint: the answer only moves when the queue
         // or the fonts do.
         library_.load();
-        const std::vector<const instapaper::Article*> shown = instapaper::visible(library_.articles());
+        std::vector<const instapaper::Article*> shown = instapaper::visible(library_.articles());
+        if (bridge_.oldestFirst) std::reverse(shown.begin(), shown.end());
         rowIds_.clear();
         rowLabels_.clear();
         rowSubtitles_.clear();
@@ -1493,7 +1519,26 @@ void InstapaperActivity::render(RenderLock&&) {
         // An empty label is right rather than a placeholder: a queue with
         // articles in it has synced by definition, so "never" only ever
         // appears beside an empty list that already says what to do.
-        if (bridge_.lastSyncAt > 0) {
+        // Show the total visible article count beside the last sync time in
+        // the header right slot ("115 | 14:32"). Measure against the actual
+        // header band width in smallText so narrow boards gracefully drop the
+        // clock time instead of pushing INSTAPAPER off the band.
+        const int visibleCount = static_cast<int>(rows_.size());
+        const int16_t titleW = target.measureText(tokens.titleText.font, "INSTAPAPER", tokens.titleText).width;
+        const int16_t rightRoom =
+            static_cast<int16_t>(device.width - 2 * toybox::kMargin - titleW - 2 * toybox::kGutter);
+        if (visibleCount > 0 && bridge_.lastSyncAt > 0) {
+          const time_t when = static_cast<time_t>(bridge_.lastSyncAt);
+          struct tm parts{};
+          localtime_r(&when, &parts);
+          std::snprintf(lastSyncLabel_, sizeof(lastSyncLabel_), "%d | %02d:%02d", visibleCount, parts.tm_hour,
+                        parts.tm_min);
+          if (target.measureText(tokens.smallText.font, lastSyncLabel_, tokens.smallText).width > rightRoom) {
+            std::snprintf(lastSyncLabel_, sizeof(lastSyncLabel_), "%d", visibleCount);
+          }
+        } else if (visibleCount > 0) {
+          std::snprintf(lastSyncLabel_, sizeof(lastSyncLabel_), "%d", visibleCount);
+        } else if (bridge_.lastSyncAt > 0) {
           const time_t when = static_cast<time_t>(bridge_.lastSyncAt);
           struct tm parts{};
           localtime_r(&when, &parts);
@@ -1533,6 +1578,7 @@ void InstapaperActivity::render(RenderLock&&) {
       // a full-width SYNC that starts pairing.
       model.accountIcon = bridge_.paired ? &icon_account_32 : nullptr;
       model.archiveIcon = &icon_tick_24;
+      model.sortLabel = rows_.size() > 1 ? (bridge_.oldestFirst ? "OLD" : "NEW") : nullptr;
       instapaperui::buildQueue(screen, model);
       what = "Instapaper queue";
       break;

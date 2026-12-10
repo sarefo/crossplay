@@ -54,6 +54,7 @@ enum : fui::ActionId {
   ActionArchiveRow = 331,
   ActionCloseReader = 332,
   ActionArchiveNext = 333,
+  ActionToggleSort = 334,
 };
 
 // --- The queue -----------------------------------------------------------
@@ -82,6 +83,9 @@ struct QueueModel {
   // beside each visible queue row (emitting ActionArchiveRow with the row
   // index), leaving the rest of the row for opening the article.
   const freeink::Icon* archiveIcon = nullptr;
+  // When non-null (and not showing PUT BACK), an outlined sort toggle button
+  // ("NEW" / "OLD") sits beside SYNC on the footer bar and emits ActionToggleSort.
+  const char* sortLabel = nullptr;
 };
 
 void buildQueue(toybox::Screen& screen, const QueueModel& model);

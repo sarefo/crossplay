@@ -14,6 +14,7 @@
 #endif
 
 #if defined(FREEINK_NET_WOLFSSL)
+#include <TrustedTime.h>
 #include <WiFi.h>
 
 #include "../../DevMode.h"
@@ -127,6 +128,15 @@ struct SleepRadioGuard {
     const unsigned long deadline = millis() + kJoinTimeoutMs;
     while (static_cast<long>(deadline - millis()) > 0) {
       if (WiFi.status() == WL_CONNECTED) {
+        // Wait briefly for DHCP IP + DNS/ARP settle while still watching the
+        // power button so the first TLS POST does not drop on a cold join.
+        const unsigned long ipDeadline = millis() + 2000;
+        while (WiFi.localIP() == IPAddress(0, 0, 0, 0) && static_cast<long>(ipDeadline - millis()) > 0) {
+          if (wake.check()) return false;
+          delay(50);
+        }
+        if (sleepWatching(wake, 300)) return false;
+        trustedtime::startSync();
         LOG_INF(kTag, "joined '%s'", cred->ssid.c_str());
         return true;
       }
@@ -215,7 +225,14 @@ bool sleepSync() {
   Sync sync;
   std::string jobId;
   std::string message;
-  if (!sync.syncStart(bridge, have, archive, jobId, message, kHttpTimeoutMs)) {
+  bool started = sync.syncStart(bridge, have, archive, jobId, message, kHttpTimeoutMs);
+  if (!started && radio.broughtRadioUp && !sync.unpaired && !wake.check() &&
+      static_cast<long>(budgetDeadline - millis()) >= 4000) {
+    LOG_INF(kTag, "syncStart failed right after cold join (%s); retrying once", message.c_str());
+    if (sleepWatching(wake, 500)) return true;
+    started = sync.syncStart(bridge, have, archive, jobId, message, kHttpTimeoutMs);
+  }
+  if (!started) {
     if (sync.unpaired) library.clearBridgeState();
     LOG_ERR(kTag, "syncStart failed: %s", message.c_str());
     return wake.check();
