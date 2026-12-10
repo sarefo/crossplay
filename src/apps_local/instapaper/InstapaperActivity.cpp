@@ -7,6 +7,10 @@
 #include <Memory.h>
 #include <Utf8.h>
 #include <WiFi.h>
+#if defined(FREEINK_NET_WOLFSSL)
+#include <esp_heap_caps.h>
+#include <esp_mac.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -128,6 +132,9 @@ void InstapaperActivity::request(const Step next, const char* busyMessage) {
     RenderLock lock(*this);
     phase_ = Phase::Busy;
     busyMessage_ = busyMessage;
+    if (next != Step::Download && next != Step::JoinWifi) {
+      busyDetail_[0] = '\0';
+    }
     step_ = next;
   }
   // Paint the busy screen now. The work happens on the next loop pass, so the
@@ -135,9 +142,28 @@ void InstapaperActivity::request(const Step next, const char* busyMessage) {
   requestUpdate();
 }
 
-void InstapaperActivity::launchWifiPicker() {
+void InstapaperActivity::releaseQueueMemory() {
+  rows_.clear();
+  rows_.shrink_to_fit();
+  rowIds_.clear();
+  rowIds_.shrink_to_fit();
+  rowLabels_.clear();
+  rowLabels_.shrink_to_fit();
+  rowSubtitles_.clear();
+  rowSubtitles_.shrink_to_fit();
+  rowValues_.clear();
+  rowValues_.shrink_to_fit();
+  rowsFitted_ = false;
+  library_.unload();
+  if (auto* fcm = renderer.getFontCacheManager()) {
+    fcm->releaseSdFontCaches();
+    fcm->clearCache();
+  }
+}
+
+void InstapaperActivity::launchWifiPicker(const bool autoConnect) {
   WiFi.mode(WIFI_STA);
-  startActivityForResult(std::make_unique<WifiSelectionActivity>(renderer, mappedInput),
+  startActivityForResult(std::make_unique<WifiSelectionActivity>(renderer, mappedInput, autoConnect),
                          [this](const ActivityResult& result) { onWifiChosen(!result.isCancelled); });
 }
 
@@ -150,6 +176,10 @@ void InstapaperActivity::needNetwork(const Step next, const char* busyMessage) {
     totalSentPositions_ = 0;
     totalFailed_ = 0;
   }
+  // Reclaim queue strings, index rows, and SD/TTF font caches BEFORE bringing
+  // up Wi-Fi or opening TLS. On a 100+ article queue those hold ~50-60 KB of
+  // internal DRAM that esp_wifi_start()/lwIP need when the radio starts cold.
+  releaseQueueMemory();
   if (WiFi.status() == WL_CONNECTED) {
     request(next, busyMessage);
     return;
@@ -162,17 +192,19 @@ void InstapaperActivity::needNetwork(const Step next, const char* busyMessage) {
   // or the silent join does not connect.
   if (!devmode::holdsRadio()) {
     WIFI_STORE.loadFromFile();
+    std::optional<WifiCredential> cred;
     const std::string lastSsid = WIFI_STORE.getLastConnectedSsid();
-    const bool hasSaved = (!lastSsid.empty() && WIFI_STORE.findCredential(lastSsid).has_value()) ||
-                          WIFI_STORE.getCredentialCount() > 0;
-    if (hasSaved) {
+    if (!lastSsid.empty()) cred = WIFI_STORE.findCredential(lastSsid);
+    if (!cred.has_value() && WIFI_STORE.getCredentialCount() > 0) cred = WIFI_STORE.getCredentialAt(0);
+    if (cred.has_value()) {
+      std::snprintf(busyDetail_, sizeof(busyDetail_), "%s", cred->ssid.c_str());
       request(Step::JoinWifi, "CONNECTING");
       return;
     }
   }
   step_ = next;
   busyMessage_ = busyMessage;
-  launchWifiPicker();
+  launchWifiPicker(/*autoConnect=*/false);
 }
 
 bool InstapaperActivity::doJoinWifi() {
@@ -188,21 +220,39 @@ bool InstapaperActivity::doJoinWifi() {
   if (!cred.has_value()) {
     step_ = afterWifiStep_;
     busyMessage_ = afterWifiMessage_;
-    launchWifiPicker();
+    launchWifiPicker(/*autoConnect=*/false);
     return false;
   }
 
-  LOG_INF("INSTA", "silently joining saved Wi-Fi '%s'", cred->ssid.c_str());
-  // Match DevMode::startJoin() and LiveEngine::joinWifi(): do not call
-  // WiFi.disconnect(true, true) after WiFi.mode(WIFI_STA), which passes
-  // wifioff=true and tears down STA right before WiFi.begin().
+  // Stand Developer Mode down for the join so DevMode::update() cannot race
+  // our WiFi.begin() when dev mode is enabled but still backing off.
+  devmode::pause();
+
+  LOG_INF("INSTA", "silently joining saved Wi-Fi '%s' (dram=%u maxblk=%u)", cred->ssid.c_str(),
+          static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+          static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
+  WiFi.disconnect(false);
+  delay(100);
+  // Match WifiSelectionActivity::attemptConnection() so multi-AP/mesh routers
+  // pick the strongest BSSID instead of the first channel hit, and allow the
+  // same 15s timeout manual selection uses.
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
+  uint8_t mac[6] = {};
+  if (esp_read_mac(mac, ESP_MAC_WIFI_STA) == ESP_OK) {
+    char hostname[sizeof("CrossPlay-") + 12];
+    std::snprintf(hostname, sizeof(hostname), "CrossPlay-%02X%02X%02X%02X%02X%02X", mac[0], mac[1], mac[2], mac[3],
+                  mac[4], mac[5]);
+    WiFi.setHostname(hostname);
+  }
   WiFi.begin(cred->ssid.c_str(), cred->password.empty() ? nullptr : cred->password.c_str());
-  const unsigned long deadline = millis() + 10000;
-  while (millis() < deadline) {
+
+  const unsigned long deadline = millis() + 15000;
+  while (static_cast<long>(deadline - millis()) > 0) {
     if (WiFi.status() == WL_CONNECTED) {
-      LOG_INF("INSTA", "joined '%s'", cred->ssid.c_str());
+      LOG_INF("INSTA", "joined '%s' (rssi=%d)", cred->ssid.c_str(), static_cast<int>(WiFi.RSSI()));
       if (halClock.isAvailable() &&
           (!SETTINGS.clockHasBeenSynced || !clockfloor::trusted(static_cast<int64_t>(std::time(nullptr))))) {
         if (halClock.syncFromNTP()) {
@@ -211,6 +261,7 @@ bool InstapaperActivity::doJoinWifi() {
         }
       }
       WIFI_STORE.setLastConnectedSsid(cred->ssid);
+      devmode::resume();
       request(afterWifiStep_, afterWifiMessage_);
       return true;
     }
@@ -218,18 +269,24 @@ bool InstapaperActivity::doJoinWifi() {
     if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
       WiFi.disconnect(true);
       WiFi.mode(WIFI_OFF);
+      devmode::resume();
       showQueue();
       return false;
     }
     delay(80);
   }
 
-  LOG_INF("INSTA", "saved Wi-Fi '%s' unreachable; opening picker", cred->ssid.c_str());
+  LOG_INF("INSTA", "saved Wi-Fi '%s' unreachable (status=%d); opening picker", cred->ssid.c_str(),
+          static_cast<int>(WiFi.status()));
   WiFi.disconnect(false);
   delay(100);
+  devmode::resume();
+  busyDetail_[0] = '\0';
   step_ = afterWifiStep_;
   busyMessage_ = afterWifiMessage_;
-  launchWifiPicker();
+  // Skip WifiSelectionActivity's own 7s auto-connect retry (we just tried the
+  // saved network for 15s) and scan straight into the network list.
+  launchWifiPicker(/*autoConnect=*/false);
   return false;
 #endif
 }

@@ -32,10 +32,10 @@ namespace {
 constexpr const char* kTag = "INSTASLP";
 constexpr int64_t kStaleSeconds = 30 * 60;  // 30 minutes
 constexpr int kMinBatteryPercent = 15;
-constexpr uint32_t kJoinTimeoutMs = 5000;
+constexpr uint32_t kJoinTimeoutMs = 8000;
 constexpr uint32_t kPollIntervalMs = 1000;
 constexpr uint32_t kHttpTimeoutMs = 8000;
-constexpr uint32_t kTotalBudgetMs = 15000;
+constexpr uint32_t kTotalBudgetMs = 20000;
 
 int readBatteryPercent() {
 #if defined(SIMULATOR)
@@ -117,6 +117,10 @@ struct SleepRadioGuard {
     LOG_INF(kTag, "joining '%s' for sleep sync", cred->ssid.c_str());
     WiFi.persistent(false);
     WiFi.mode(WIFI_STA);
+    WiFi.disconnect(false);
+    delay(100);
+    WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+    WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
     WiFi.begin(cred->ssid.c_str(), cred->password.empty() ? nullptr : cred->password.c_str());
     broughtRadioUp = true;
 
@@ -184,13 +188,6 @@ bool sleepSync() {
     return false;
   }
 
-  PowerWakeWatcher wake;
-  const unsigned long budgetDeadline = millis() + kTotalBudgetMs;
-
-  SleepRadioGuard radio;
-  if (!radio.acquire(wake)) return wake.requested;
-  if (wake.check()) return true;
-
   std::vector<int64_t> archive;
   for (const Article& a : library.articles()) {
     if (a.archivePending) archive.push_back(a.id);
@@ -205,7 +202,15 @@ bool sleepSync() {
     a.sha.clear();
     a.sha.shrink_to_fit();
   }
+  // Release the ~22 KB index from internal DRAM before starting Wi-Fi.
   library.unload();
+
+  PowerWakeWatcher wake;
+  const unsigned long budgetDeadline = millis() + kTotalBudgetMs;
+
+  SleepRadioGuard radio;
+  if (!radio.acquire(wake)) return wake.requested;
+  if (wake.check()) return true;
 
   Sync sync;
   std::string jobId;

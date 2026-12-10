@@ -75,7 +75,8 @@ class InstapaperActivity final : public Activity {
   };
 
   void onWifiChosen(bool connected);
-  void launchWifiPicker();
+  void launchWifiPicker(bool autoConnect = true);
+  void releaseQueueMemory();
   bool doJoinWifi();
   // Announce on screen, then act on the following pass.
   void request(Step next, const char* busyMessage);
