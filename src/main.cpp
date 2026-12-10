@@ -90,6 +90,7 @@ static constexpr uint64_t kTimerWakeMicros = static_cast<uint64_t>(CROSSPLAY_TIM
 #define CROSSPLAY_SLEEP_NORETURN [[noreturn]]
 #endif
 
+#include "apps_local/instapaper/InstapaperSleepSync.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "network/DeviceReport.h"
@@ -650,6 +651,23 @@ void enterDeepSleep(bool fromTimeout = false, bool unattended = false) {
   if (liveRepaintNeeded) {
     LOG_INF("MAIN", "Live brought a new message; repainting the sleep screen");
     activityManager.goToSleep(fromTimeout);
+  }
+  if (!unattended) {
+    // Switch the frontlight off as soon as the sleep screen is painted so the
+    // reader looks asleep immediately instead of glowing while best-effort
+    // background sync finishes (SETTINGS.frontlightOn is untouched, so wake
+    // still restores the light normally).
+    Frontlight.setOn(false);
+    if (instapaper::sleepSync()) {
+      LOG_INF("MAIN", "Power pressed during Instapaper sleep sync; waking back up");
+      if (WiFi.getMode() != WIFI_MODE_NULL) {
+        WiFi.disconnect(true);
+        WiFi.mode(WIFI_OFF);
+      }
+#if !defined(SIMULATOR)
+      esp_restart();
+#endif
+    }
   }
 
   if (isQuickResumeSleep) {
