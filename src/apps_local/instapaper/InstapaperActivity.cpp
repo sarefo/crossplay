@@ -226,78 +226,82 @@ bool InstapaperActivity::doJoinWifi() {
   }
 
   // Stand Developer Mode down for the join so DevMode::update() cannot race
-  // our WiFi.begin() when dev mode is enabled but still backing off.
-  devmode::pause();
+  // our WiFi.begin() when dev mode is enabled but still backing off. RAII keeps
+  // pause/resume strictly 1:1 across every early return.
+  struct DevModeYield {
+    DevModeYield() { devmode::pause(); }
+    ~DevModeYield() { devmode::resume(); }
+  };
 
-  LOG_INF("INSTA", "silently joining saved Wi-Fi '%s' (dram=%u maxblk=%u)", cred->ssid.c_str(),
-          static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
-          static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
-  WiFi.persistent(false);
-  WiFi.mode(WIFI_STA);
-  WiFi.disconnect(false);
-  delay(100);
-  // Match WifiSelectionActivity::attemptConnection() so multi-AP/mesh routers
-  // pick the strongest BSSID instead of the first channel hit, and allow the
-  // same 15s timeout manual selection uses.
-  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
-  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
-  uint8_t mac[6] = {};
-  if (esp_read_mac(mac, ESP_MAC_WIFI_STA) == ESP_OK) {
-    char hostname[sizeof("CrossPlay-") + 12];
-    std::snprintf(hostname, sizeof(hostname), "CrossPlay-%02X%02X%02X%02X%02X%02X", mac[0], mac[1], mac[2], mac[3],
-                  mac[4], mac[5]);
-    WiFi.setHostname(hostname);
-  }
-  WiFi.begin(cred->ssid.c_str(), cred->password.empty() ? nullptr : cred->password.c_str());
+  {
+    DevModeYield devModeYield;
 
-  const unsigned long deadline = millis() + 15000;
-  while (static_cast<long>(deadline - millis()) > 0) {
-    if (WiFi.status() == WL_CONNECTED) {
-      // Wait for DHCP IP assignment and a brief settle before opening TLS so
-      // the first POST right after a cold association does not drop on DNS/ARP.
-      const unsigned long ipDeadline = millis() + 2000;
-      while (WiFi.localIP() == IPAddress(0, 0, 0, 0) && static_cast<long>(ipDeadline - millis()) > 0) {
-        mappedInput.update();
-        if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
-          WiFi.disconnect(true);
-          WiFi.mode(WIFI_OFF);
-          devmode::resume();
-          showQueue();
-          return false;
-        }
-        delay(50);
-      }
-      delay(300);
-      LOG_INF("INSTA", "joined '%s' (rssi=%d)", cred->ssid.c_str(), static_cast<int>(WiFi.RSSI()));
-      if (halClock.isAvailable() &&
-          (!SETTINGS.clockHasBeenSynced || !clockfloor::trusted(static_cast<int64_t>(std::time(nullptr))))) {
-        if (halClock.syncFromNTP()) {
-          SETTINGS.clockHasBeenSynced = 1;
-          SETTINGS.saveToFile();
-        }
-      }
-      trustedtime::startSync();
-      WIFI_STORE.setLastConnectedSsid(cred->ssid);
-      devmode::resume();
-      request(afterWifiStep_, afterWifiMessage_);
-      return true;
+    LOG_INF("INSTA", "silently joining saved Wi-Fi '%s' (dram=%u maxblk=%u)", cred->ssid.c_str(),
+            static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+            static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
+    WiFi.persistent(false);
+    WiFi.mode(WIFI_STA);
+    WiFi.disconnect(false);
+    delay(100);
+    // Match WifiSelectionActivity::attemptConnection() so multi-AP/mesh routers
+    // pick the strongest BSSID instead of the first channel hit, and allow the
+    // same 15s timeout manual selection uses.
+    WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+    WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
+    uint8_t mac[6] = {};
+    if (esp_read_mac(mac, ESP_MAC_WIFI_STA) == ESP_OK) {
+      char hostname[sizeof("CrossPlay-") + 12];
+      std::snprintf(hostname, sizeof(hostname), "CrossPlay-%02X%02X%02X%02X%02X%02X", mac[0], mac[1], mac[2], mac[3],
+                    mac[4], mac[5]);
+      WiFi.setHostname(hostname);
     }
-    mappedInput.update();
-    if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
-      WiFi.disconnect(true);
-      WiFi.mode(WIFI_OFF);
-      devmode::resume();
-      showQueue();
-      return false;
-    }
-    delay(80);
-  }
+    WiFi.begin(cred->ssid.c_str(), cred->password.empty() ? nullptr : cred->password.c_str());
 
-  LOG_INF("INSTA", "saved Wi-Fi '%s' unreachable (status=%d); opening picker", cred->ssid.c_str(),
-          static_cast<int>(WiFi.status()));
-  WiFi.disconnect(false);
-  delay(100);
-  devmode::resume();
+    const unsigned long deadline = millis() + 15000;
+    while (static_cast<long>(deadline - millis()) > 0) {
+      if (WiFi.status() == WL_CONNECTED) {
+        // Wait for DHCP IP assignment and a brief settle before opening TLS so
+        // the first POST right after a cold association does not drop on DNS/ARP.
+        const unsigned long ipDeadline = millis() + 2000;
+        while (WiFi.localIP() == IPAddress(0, 0, 0, 0) && static_cast<long>(ipDeadline - millis()) > 0) {
+          mappedInput.update();
+          if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+            WiFi.disconnect(true);
+            WiFi.mode(WIFI_OFF);
+            showQueue();
+            return false;
+          }
+          delay(50);
+        }
+        delay(300);
+        LOG_INF("INSTA", "joined '%s' (rssi=%d)", cred->ssid.c_str(), static_cast<int>(WiFi.RSSI()));
+        if (halClock.isAvailable() &&
+            (!SETTINGS.clockHasBeenSynced || !clockfloor::trusted(static_cast<int64_t>(std::time(nullptr))))) {
+          if (halClock.syncFromNTP()) {
+            SETTINGS.clockHasBeenSynced = 1;
+            SETTINGS.saveToFile();
+          }
+        }
+        trustedtime::startSync();
+        WIFI_STORE.setLastConnectedSsid(cred->ssid);
+        request(afterWifiStep_, afterWifiMessage_);
+        return true;
+      }
+      mappedInput.update();
+      if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+        WiFi.disconnect(true);
+        WiFi.mode(WIFI_OFF);
+        showQueue();
+        return false;
+      }
+      delay(80);
+    }
+
+    LOG_INF("INSTA", "saved Wi-Fi '%s' unreachable (status=%d); opening picker", cred->ssid.c_str(),
+            static_cast<int>(WiFi.status()));
+    WiFi.disconnect(false);
+    delay(100);
+  }
   busyDetail_[0] = '\0';
   step_ = afterWifiStep_;
   busyMessage_ = afterWifiMessage_;

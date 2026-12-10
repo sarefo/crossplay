@@ -183,8 +183,8 @@ bool Sync::syncStart(const BridgeState& state, const std::vector<Article>& have,
   return true;
 }
 
-std::string Sync::syncStatus(const BridgeState& state, const std::string& jobId, SyncSummary& out,
-                             std::string& message, const uint32_t timeoutMs) {
+std::string Sync::syncStatus(const BridgeState& state, const std::string& jobId, SyncSummary& out, std::string& message,
+                             const uint32_t timeoutMs) {
   std::string response;
   const int status = request("GET", "/api/sync/status?job=" + jobId, state.token, "", response, message, timeoutMs);
   if (status == 0) return "";

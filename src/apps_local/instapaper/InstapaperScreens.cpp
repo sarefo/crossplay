@@ -101,14 +101,13 @@ int16_t queueRowHeight(const fui::DrawTarget& target, const fui::ThemeTokens& to
   // One line of title and one of subtitle, plus air, floored to Toybox's
   // standard row height so listVisibleRows() matches what Screen::list()
   // actually lays out and never exceeds kMaxInteractions with row actions.
-  const int16_t natural =
-      static_cast<int16_t>(target.lineHeight(tokens.bodyText.font) + target.lineHeight(toybox::kTileFont) +
-                           toybox::kGutter);
+  const int16_t natural = static_cast<int16_t>(target.lineHeight(tokens.bodyText.font) +
+                                               target.lineHeight(toybox::kTileFont) + toybox::kGutter);
   return natural > toybox::kRowHeight ? natural : toybox::kRowHeight;
 }
 
-int16_t queueTitleWidth(const fui::DrawTarget& target, const fui::DeviceContext& device,
-                        const fui::ThemeTokens& tokens, const bool hasArchiveColumn) {
+int16_t queueTitleWidth(const fui::DrawTarget& target, const fui::DeviceContext& device, const fui::ThemeTokens& tokens,
+                        const bool hasArchiveColumn) {
   // What the label actually gets: the row less its side padding on both edges,
   // less the widest value the row will ever show and the gap before it.
   // Derived from the numbers buildQueue hands the component, so a title is
@@ -331,8 +330,8 @@ void buildReaderChrome(toybox::Screen& screen, const ReaderModel& model) {
   const int16_t statusY = static_cast<int16_t>(stripY + (kReaderStripHeight - statusH) / 2);
 
   const int16_t barX = static_cast<int16_t>(device.safeArea.left + toybox::kMargin);
-  const int16_t barW = static_cast<int16_t>(device.width - device.safeArea.left - device.safeArea.right -
-                                            toybox::kMargin * 2);
+  const int16_t barW =
+      static_cast<int16_t>(device.width - device.safeArea.left - device.safeArea.right - toybox::kMargin * 2);
 
   if (model.showOverlay) {
     // Center-tap overlay: slim title bar at the top and Back/Archive bar at
@@ -340,9 +339,9 @@ void buildReaderChrome(toybox::Screen& screen, const ReaderModel& model) {
     const int16_t topBarH = static_cast<int16_t>(statusH + toybox::kGutter * 2);
     const int16_t topBarY = device.safeArea.top;
     screen.target().fill(fui::makeRect(0, topBarY, device.width, topBarH), fui::Paint::solid(fui::Color::White));
-    screen.target().fill(fui::makeRect(0, static_cast<int16_t>(topBarY + topBarH - toybox::kHairline), device.width,
-                                       toybox::kHairline),
-                         fui::Paint::solid(fui::Color::Black));
+    screen.target().fill(
+        fui::makeRect(0, static_cast<int16_t>(topBarY + topBarH - toybox::kHairline), device.width, toybox::kHairline),
+        fui::Paint::solid(fui::Color::Black));
     const int16_t pageW =
         model.pageLabel != nullptr && model.pageLabel[0] != '\0'
             ? static_cast<int16_t>(screen.target().measureText(statusRight.font, model.pageLabel, statusRight).width +
@@ -391,8 +390,8 @@ void buildReaderChrome(toybox::Screen& screen, const ReaderModel& model) {
     archive.text = buttonStyle;
     archive.styles = toybox::rowStyles();
     archive.hitPadding = fui::Insets{toybox::kGutter, rightPad, bottomPad, midRightPad};
-    screen.button(archive, fui::makeRect(static_cast<int16_t>(barX + halfW + toybox::kGutter), btnY, rightW,
-                                         kFooterHeight));
+    screen.button(archive,
+                  fui::makeRect(static_cast<int16_t>(barX + halfW + toybox::kGutter), btnY, rightW, kFooterHeight));
     return;
   }
 
