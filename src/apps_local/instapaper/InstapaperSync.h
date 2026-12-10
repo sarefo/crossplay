@@ -97,7 +97,7 @@ class Sync {
   // reading progress, because a wrong timestamp either loses the reader's
   // position or pins the account's where nothing can move it.
   bool syncStart(const BridgeState& state, const std::vector<Article>& have, const std::vector<int64_t>& archive,
-                 std::string& jobId, std::string& message);
+                 std::string& jobId, std::string& message, uint32_t timeoutMs = 30000);
 
   // True after a request was refused for the token itself: the stored pairing
   // is dead and must be cleared, or every later sync repeats the same refusal
@@ -105,7 +105,8 @@ class Sync {
   bool unpaired = false;
 
   // "running" | "done" | "error" | "" (transport failure).
-  std::string syncStatus(const BridgeState& state, const std::string& jobId, SyncSummary& out, std::string& message);
+  std::string syncStatus(const BridgeState& state, const std::string& jobId, SyncSummary& out, std::string& message,
+                         uint32_t timeoutMs = 30000);
 
   // `expectedBytes` comes from the delivery and is the ONLY proof this device
   // has that a file arrived whole, so a download with no size is refused
