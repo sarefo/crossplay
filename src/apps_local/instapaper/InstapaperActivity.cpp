@@ -193,12 +193,11 @@ bool InstapaperActivity::doJoinWifi() {
   }
 
   LOG_INF("INSTA", "silently joining saved Wi-Fi '%s'", cred->ssid.c_str());
+  // Match DevMode::startJoin() and LiveEngine::joinWifi(): do not call
+  // WiFi.disconnect(true, true) after WiFi.mode(WIFI_STA), which passes
+  // wifioff=true and tears down STA right before WiFi.begin().
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
-  WiFi.disconnect(true, true);
-  delay(100);
-  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
-  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
   WiFi.begin(cred->ssid.c_str(), cred->password.empty() ? nullptr : cred->password.c_str());
   const unsigned long deadline = millis() + 10000;
   while (millis() < deadline) {
@@ -227,6 +226,7 @@ bool InstapaperActivity::doJoinWifi() {
 
   LOG_INF("INSTA", "saved Wi-Fi '%s' unreachable; opening picker", cred->ssid.c_str());
   WiFi.disconnect(false);
+  delay(100);
   step_ = afterWifiStep_;
   busyMessage_ = afterWifiMessage_;
   launchWifiPicker();

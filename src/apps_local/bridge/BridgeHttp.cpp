@@ -89,12 +89,7 @@ bool insufficientHeap(const Endpoint& endpoint, std::string& message) {
     // Mode's control server is resident).
     if (freeHeap < 6000 || maxBlock < 2048 || freePsram < 65536) {
       LOG_ERR(endpoint.tag, "heap too low for TLS: free=%u block=%u psram=%u", freeHeap, maxBlock, freePsram);
-      char diag[144];
-      std::snprintf(diag, sizeof(diag),
-                    "Not enough memory free to sync right now (%uK free, %uK block, %uK PSRAM).",
-                    static_cast<unsigned>(freeHeap / 1024), static_cast<unsigned>(maxBlock / 1024),
-                    static_cast<unsigned>(freePsram / 1024));
-      message = diag;
+      message = "Not enough memory free to sync right now. Leave the app and open it again.";
       return true;
     }
     return false;
@@ -102,10 +97,7 @@ bool insufficientHeap(const Endpoint& endpoint, std::string& message) {
 #endif
   if (freeHeap < 35000 || maxBlock < 20000) {
     LOG_ERR(endpoint.tag, "heap too low for TLS: free=%u block=%u", freeHeap, maxBlock);
-    char diag[128];
-    std::snprintf(diag, sizeof(diag), "Not enough memory free to sync right now (%uK free, %uK block).",
-                  static_cast<unsigned>(freeHeap / 1024), static_cast<unsigned>(maxBlock / 1024));
-    message = diag;
+    message = "Not enough memory free to sync right now. Leave the app and open it again.";
     return true;
   }
   return false;
@@ -184,11 +176,12 @@ void harvest(freeink::SecureHttpClient& http, Headers* headers) {
 }
 
 int request(const Endpoint& endpoint, const char* method, const std::string& path, const std::string& token,
-            const uint8_t* body, const size_t bodyLen, std::string& response, std::string& message, Headers* headers) {
+            const uint8_t* body, const size_t bodyLen, std::string& response, std::string& message, Headers* headers,
+            const uint32_t timeoutMs) {
   if (insufficientHeap(endpoint, message)) return 0;
   freeink::SecureHttpClient http;
   http.setCACert(caRoots(endpoint));
-  http.setTimeout(30000);
+  http.setTimeout(timeoutMs);
   http.setFollowRedirects(2);
   const std::string url = base(endpoint) + path;
   if (!http.begin(url)) {
@@ -210,8 +203,9 @@ int request(const Endpoint& endpoint, const char* method, const std::string& pat
 #if defined(CROSSPOINT_DEV_SERIAL_BRIDGE)
     // Dev-build self-diagnosis, never a fallback: retry the same request
     // WITHOUT verification purely to bisect the failure, log the verdict, and
-    // still fail. A release build never contains this branch.
-    {
+    // still fail. Skip on short-budget callers (e.g. behind-sleep sync) so a
+    // failed request never burns an extra 15 seconds.
+    if (timeoutMs >= 30000) {
       freeink::SecureHttpClient probe;
       probe.setInsecure();
       probe.setTimeout(15000);
@@ -392,7 +386,9 @@ void harvestDump(const char* dumpPath, Headers* headers) {
 }
 
 int request(const Endpoint& endpoint, const char* method, const std::string& path, const std::string& token,
-            const uint8_t* body, const size_t bodyLen, std::string& response, std::string& message, Headers* headers) {
+            const uint8_t* body, const size_t bodyLen, std::string& response, std::string& message, Headers* headers,
+            const uint32_t timeoutMs) {
+  (void)timeoutMs;
   char bodyPath[] = "/tmp/bridgehttp-body-XXXXXX";
   char outPath[] = "/tmp/bridgehttp-out-XXXXXX";
   char dumpPath[] = "/tmp/bridgehttp-hdr-XXXXXX";
