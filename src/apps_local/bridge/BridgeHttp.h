@@ -90,7 +90,7 @@ struct Headers {
 // transport failure (in which case `message` is a sentence for the screen).
 int request(const Endpoint& endpoint, const char* method, const std::string& path, const std::string& token,
             const uint8_t* body, size_t bodyLen, std::string& response, std::string& message,
-            Headers* headers = nullptr);
+            Headers* headers = nullptr, uint32_t timeoutMs = 30000);
 
 // A GET that may legitimately answer "nothing changed".
 //
