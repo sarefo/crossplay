@@ -214,6 +214,7 @@ enum class BootResume : uint8_t {
 // startDeepSleep() does not return, so a set latch only ends at the wakeup reset.
 static bool deepSleepInProgress = false;
 static unsigned long lastInputTime = 0;
+static unsigned long lastActivityTime = 0;
 
 // Screens that block auto-sleep can hold one static image for as long as they
 // run. Once input stops, power the panel down as sleep does; the next paint wakes it.
@@ -652,23 +653,41 @@ void enterDeepSleep(bool fromTimeout = false, bool unattended = false) {
     LOG_INF("MAIN", "Live brought a new message; repainting the sleep screen");
     activityManager.goToSleep(fromTimeout);
   }
-  if (!unattended) {
+#if FREEINK_CAP_TOUCH
+  if (!unattended && BoardConfig::hasTouch()) {
     // Switch the frontlight off as soon as the sleep screen is painted so the
     // reader looks asleep immediately instead of glowing while best-effort
     // background sync finishes (SETTINGS.frontlightOn is untouched, so wake
-    // still restores the light normally).
+    // still restores the light normally). Only run on boards that can tear
+    // Wi-Fi down in place without rebooting, so pressing power mid-sync always
+    // cancels cleanly back to the reader instead of rebooting.
+    const bool lightWasOn = Frontlight.isOn();
     Frontlight.setOn(false);
     if (instapaper::sleepSync()) {
-      LOG_INF("MAIN", "Power pressed during Instapaper sleep sync; waking back up");
-      if (WiFi.getMode() != WIFI_MODE_NULL) {
-        WiFi.disconnect(true);
-        WiFi.mode(WIFI_OFF);
+      LOG_INF("MAIN", "Power pressed during Instapaper sleep sync; cancelling sleep in-place");
+      finishWifiSessionWithoutRestart();
+      deepSleepInProgress = false;
+      APP_STATE.showBootScreen = true;
+      APP_STATE.saveToFile();
+      const bool restoreLight = slideSwitchOwnsLight() ? gpio.isToggleSwitchOn() : lightWasOn;
+      if (Frontlight.present()) Frontlight.setOn(restoreLight);
+      if (!shelf::resumeFromWake(renderer, mappedInputManager)) {
+        if (!APP_STATE.openEpubPath.empty() && APP_STATE.lastSleepFromReader) {
+          activityManager.goToReader(APP_STATE.openEpubPath);
+        } else {
+          activityManager.goHome();
+        }
       }
-#if !defined(SIMULATOR)
-      esp_restart();
-#endif
+      gpio.update();
+      mappedInputManager.resetPowerButtonInput();
+      mappedInputManager.beginPowerInput(/*suppressInitialPower=*/true, mappedInputManager.isPowerHeld());
+      lastInputTime = millis();
+      lastActivityTime = lastInputTime;
+      allowSleepAt = lastInputTime + 2000;
+      return;
     }
   }
+#endif
 
   if (isQuickResumeSleep) {
     saveSleepFrameBuffer();
@@ -1424,7 +1443,7 @@ void loop() {
 #endif
 
   // Check for any user activity (button press or release) or active background work
-  static unsigned long lastActivityTime = millis();
+  if (lastActivityTime == 0) lastActivityTime = millis();
   // devmode::holdsRadio() counts as activity. Deep sleep on this chip is a full
   // reset, so a sleeping device does not merely idle -- it leaves the network
   // and cannot be woken from it. A development device that disappears after the
