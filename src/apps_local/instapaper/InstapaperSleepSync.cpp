@@ -1,24 +1,32 @@
 #include "InstapaperSleepSync.h"
 
-#include <Arduino.h>
-#include <BatteryMonitor.h>
-#include <HalGPIO.h>
 #include <Logging.h>
-#include <WiFi.h>
 
 #include <ctime>
 #include <optional>
 #include <string>
 #include <vector>
 
+#if !defined(SIMULATOR)
+#include <Arduino.h>
+#include <BatteryMonitor.h>
+#include <HalGPIO.h>
+#endif
+
+#if defined(FREEINK_NET_WOLFSSL)
+#include <WiFi.h>
+
 #include "../../DevMode.h"
 #include "../../WifiCredentialStore.h"
+#endif
+
 #include "../ClockFloor.h"
 #include "InstapaperIndex.h"
 #include "InstapaperLibrary.h"
 #include "InstapaperSync.h"
 
 namespace instapaper {
+#if !defined(SIMULATOR)
 namespace {
 
 constexpr const char* kTag = "INSTASLP";
@@ -144,8 +152,12 @@ struct SleepRadioGuard {
 };
 
 }  // namespace
+#endif  // !defined(SIMULATOR)
 
 bool sleepSync() {
+#if defined(SIMULATOR)
+  return false;
+#else
   Library library;
   BridgeState bridge;
   if (!library.loadBridgeState(bridge) || !bridge.paired || bridge.token.empty()) return false;
@@ -252,6 +264,7 @@ bool sleepSync() {
   LOG_INF(kTag, "sleep sync done: %d downloaded, %d archived, %d dropped, %d withheld", downloaded,
           static_cast<int>(summary.archived.size()), static_cast<int>(plan.drop.size()), summary.withheld);
   return wake.check();
+#endif
 }
 
 }  // namespace instapaper

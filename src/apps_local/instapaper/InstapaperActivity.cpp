@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <optional>
 
 #include "../../CrossPointSettings.h"
 #include "../../SilentRestart.h"
@@ -171,6 +172,10 @@ void InstapaperActivity::needNetwork(const Step next, const char* busyMessage) {
 }
 
 bool InstapaperActivity::doJoinWifi() {
+#if !defined(FREEINK_NET_WOLFSSL)
+  request(afterWifiStep_, afterWifiMessage_);
+  return true;
+#else
   WIFI_STORE.loadFromFile();
   std::optional<WifiCredential> cred;
   const std::string lastSsid = WIFI_STORE.getLastConnectedSsid();
@@ -194,6 +199,7 @@ bool InstapaperActivity::doJoinWifi() {
       request(afterWifiStep_, afterWifiMessage_);
       return true;
     }
+    mappedInput.update();
     if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
       WiFi.disconnect(true);
       WiFi.mode(WIFI_OFF);
@@ -209,6 +215,7 @@ bool InstapaperActivity::doJoinWifi() {
   busyMessage_ = afterWifiMessage_;
   launchWifiPicker();
   return false;
+#endif
 }
 
 void InstapaperActivity::onWifiChosen(const bool connected) {
@@ -434,13 +441,16 @@ void InstapaperActivity::loop() {
       turnPage(-1);
       return;
     }
+    // Vertical swipes turn pages, matching Wikipedia and Hacker News;
+    // horizontal swipes are left alone so the left-edge Back gesture stays the
+    // single definition of Back across apps_local.
     const auto swipe = mappedInput.wasSwipe();
-    if (swipe == MappedInputManager::SwipeDir::Left) {
+    if (swipe == MappedInputManager::SwipeDir::Up) {
       readerOverlayOpen_ = false;
       turnPage(1);
       return;
     }
-    if (swipe == MappedInputManager::SwipeDir::Right) {
+    if (swipe == MappedInputManager::SwipeDir::Down) {
       readerOverlayOpen_ = false;
       turnPage(-1);
       return;
@@ -929,6 +939,104 @@ void InstapaperActivity::drawCachedPage(fui::DrawTarget& target, const fui::Rect
   }
 }
 
+void InstapaperActivity::displayReaderPage(fui::DrawTarget& target, const fui::Rect& bodyRect,
+                                           const fui::TextStyle& bodyStyle, const int16_t lineHeight) {
+  ReaderUtils::ReaderRefreshScope refreshScope;
+  const auto grayscale = renderer.grayscaleCapabilities(HalDisplay::GrayscaleMode::Overlay);
+  const bool useGray = !readerOverlayOpen_ && SETTINGS.textAntiAliasing && grayscale.supported();
+  const bool tiledGray = useGray && grayscale.stripUploads;
+  const bool overlapRefresh = tiledGray && grayscale.asyncBase;
+  const bool combinedBase = tiledGray && grayscale.base == HalDisplay::GrayscaleBase::Combined;
+  auto renderGrayBody = [&]() { drawCachedPage(target, bodyRect, bodyStyle, lineHeight); };
+
+  if (tiledGray) {
+    if (combinedBase) {
+      ReaderUtils::displayBaseWithRefreshCycle(renderer, pagesUntilFullRefresh_);
+    } else if (pagesUntilFullRefresh_ <= 1) {
+      renderer.displayBuffer(HalDisplay::HALF_REFRESH);
+      renderer.preconditionGrayscale();
+      pagesUntilFullRefresh_ = SETTINGS.getRefreshFrequency();
+    } else if (overlapRefresh) {
+      ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh_, /*async=*/true);
+    } else {
+      renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
+      --pagesUntilFullRefresh_;
+    }
+
+    constexpr int kStripRows = 80;
+    const int gh = renderer.getDisplayHeight();
+    const int gwBytes = renderer.getDisplayWidthBytes();
+    const size_t planeBytes = static_cast<size_t>(gwBytes) * gh;
+    auto renderPlane = [&](const bool lsb, uint8_t* buf) {
+      renderer.setRenderMode(lsb ? GfxRenderer::GRAYSCALE_LSB : GfxRenderer::GRAYSCALE_MSB);
+      for (int y = 0; y < gh; y += kStripRows) {
+        const int rows = (gh - y < kStripRows) ? (gh - y) : kStripRows;
+        renderer.beginStripTarget(buf + static_cast<size_t>(y) * gwBytes, y, rows);
+        renderer.clearScreen(0x00);
+        renderGrayBody();
+        renderer.endStripTarget();
+      }
+    };
+
+    constexpr size_t kHeadroom = 60000;
+    constexpr size_t kMaxBlockReserve = 16 * 1024;
+    const auto fits = [planeBytes] {
+      return ESP.getFreeHeap() >= planeBytes + kHeadroom && ESP.getMaxAllocHeap() >= planeBytes + kMaxBlockReserve;
+    };
+    auto lsbBuf = (overlapRefresh && fits()) ? makeUniqueNoThrow<uint8_t[]>(planeBytes) : nullptr;
+    auto msbBuf = (lsbBuf && fits()) ? makeUniqueNoThrow<uint8_t[]>(planeBytes) : nullptr;
+
+    if (lsbBuf) {
+      renderPlane(true, lsbBuf.get());
+      if (msbBuf) renderPlane(false, msbBuf.get());
+      renderer.waitRefreshComplete();
+      renderer.writeGrayscalePlaneStrip(true, lsbBuf.get(), 0, gh);
+      if (msbBuf) {
+        renderer.writeGrayscalePlaneStrip(false, msbBuf.get(), 0, gh);
+      } else {
+        renderPlane(false, lsbBuf.get());
+        renderer.writeGrayscalePlaneStrip(false, lsbBuf.get(), 0, gh);
+      }
+      renderer.displayGrayBuffer();
+      renderer.setRenderMode(GfxRenderer::BW);
+      renderer.cleanupGrayscaleWithFrameBuffer();
+    } else {
+      auto scratch = makeUniqueNoThrow<uint8_t[]>(static_cast<size_t>(gwBytes) * kStripRows);
+      renderer.waitRefreshComplete();
+      if (scratch) {
+        renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
+        for (int y = 0; y < gh; y += kStripRows) {
+          const int rows = (gh - y < kStripRows) ? (gh - y) : kStripRows;
+          renderer.beginStripTarget(scratch.get(), y, rows);
+          renderer.clearScreen(0x00);
+          renderGrayBody();
+          renderer.endStripTarget();
+          renderer.writeGrayscalePlaneStrip(true, scratch.get(), y, rows);
+        }
+        renderer.setRenderMode(GfxRenderer::GRAYSCALE_MSB);
+        for (int y = 0; y < gh; y += kStripRows) {
+          const int rows = (gh - y < kStripRows) ? (gh - y) : kStripRows;
+          renderer.beginStripTarget(scratch.get(), y, rows);
+          renderer.clearScreen(0x00);
+          renderGrayBody();
+          renderer.endStripTarget();
+          renderer.writeGrayscalePlaneStrip(false, scratch.get(), y, rows);
+        }
+        renderer.displayGrayBuffer();
+        renderer.setRenderMode(GfxRenderer::BW);
+        renderer.cleanupGrayscaleWithFrameBuffer();
+      } else if (overlapRefresh || combinedBase) {
+        renderer.cleanupGrayscaleWithFrameBuffer();
+      }
+    }
+  } else if (useGray) {
+    ReaderUtils::displayBaseWithRefreshCycle(renderer, pagesUntilFullRefresh_);
+    ReaderUtils::renderAntiAliased(renderer, renderGrayBody);
+  } else {
+    ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh_);
+  }
+}
+
 void InstapaperActivity::closeArticle() {
   // Persist the current reading position before leaving, then clear the resume
   // marker because the reader deliberately returned to the queue.
@@ -1277,101 +1385,7 @@ void InstapaperActivity::render(RenderLock&&) {
   const auto labels = mappedInput.mapLabels("Back", "", reading ? "Prev" : "Up", reading ? "Next" : "Down");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   if (reading) {
-    ReaderUtils::ReaderRefreshScope refreshScope;
-    const auto grayscale = renderer.grayscaleCapabilities(HalDisplay::GrayscaleMode::Overlay);
-    const bool useGray = !readerOverlayOpen_ && SETTINGS.textAntiAliasing && grayscale.supported();
-    const bool tiledGray = useGray && grayscale.stripUploads;
-    const bool overlapRefresh = tiledGray && grayscale.asyncBase;
-    const bool combinedBase = tiledGray && grayscale.base == HalDisplay::GrayscaleBase::Combined;
-    auto renderGrayBody = [&]() { drawCachedPage(target, grayBodyRect, grayBodyStyle, grayLineHeight); };
-
-    if (tiledGray) {
-      if (combinedBase) {
-        ReaderUtils::displayBaseWithRefreshCycle(renderer, pagesUntilFullRefresh_);
-      } else if (pagesUntilFullRefresh_ <= 1) {
-        renderer.displayBuffer(HalDisplay::HALF_REFRESH);
-        renderer.preconditionGrayscale();
-        pagesUntilFullRefresh_ = SETTINGS.getRefreshFrequency();
-      } else if (overlapRefresh) {
-        ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh_, /*async=*/true);
-      } else {
-        renderer.displayGrayscaleBase(HalDisplay::FAST_REFRESH);
-        --pagesUntilFullRefresh_;
-      }
-
-      constexpr int kStripRows = 80;
-      const int gh = renderer.getDisplayHeight();
-      const int gwBytes = renderer.getDisplayWidthBytes();
-      const size_t planeBytes = static_cast<size_t>(gwBytes) * gh;
-      auto renderPlane = [&](const bool lsb, uint8_t* buf) {
-        renderer.setRenderMode(lsb ? GfxRenderer::GRAYSCALE_LSB : GfxRenderer::GRAYSCALE_MSB);
-        for (int y = 0; y < gh; y += kStripRows) {
-          const int rows = (gh - y < kStripRows) ? (gh - y) : kStripRows;
-          renderer.beginStripTarget(buf + static_cast<size_t>(y) * gwBytes, y, rows);
-          renderer.clearScreen(0x00);
-          renderGrayBody();
-          renderer.endStripTarget();
-        }
-      };
-
-      constexpr size_t kHeadroom = 60000;
-      constexpr size_t kMaxBlockReserve = 16 * 1024;
-      const auto fits = [planeBytes] {
-        return ESP.getFreeHeap() >= planeBytes + kHeadroom &&
-               ESP.getMaxAllocHeap() >= planeBytes + kMaxBlockReserve;
-      };
-      auto lsbBuf = (overlapRefresh && fits()) ? makeUniqueNoThrow<uint8_t[]>(planeBytes) : nullptr;
-      auto msbBuf = (lsbBuf && fits()) ? makeUniqueNoThrow<uint8_t[]>(planeBytes) : nullptr;
-
-      if (lsbBuf) {
-        renderPlane(true, lsbBuf.get());
-        if (msbBuf) renderPlane(false, msbBuf.get());
-        renderer.waitRefreshComplete();
-        renderer.writeGrayscalePlaneStrip(true, lsbBuf.get(), 0, gh);
-        if (msbBuf) {
-          renderer.writeGrayscalePlaneStrip(false, msbBuf.get(), 0, gh);
-        } else {
-          renderPlane(false, lsbBuf.get());
-          renderer.writeGrayscalePlaneStrip(false, lsbBuf.get(), 0, gh);
-        }
-        renderer.displayGrayBuffer();
-        renderer.setRenderMode(GfxRenderer::BW);
-        renderer.cleanupGrayscaleWithFrameBuffer();
-      } else {
-        auto scratch = makeUniqueNoThrow<uint8_t[]>(static_cast<size_t>(gwBytes) * kStripRows);
-        renderer.waitRefreshComplete();
-        if (scratch) {
-          renderer.setRenderMode(GfxRenderer::GRAYSCALE_LSB);
-          for (int y = 0; y < gh; y += kStripRows) {
-            const int rows = (gh - y < kStripRows) ? (gh - y) : kStripRows;
-            renderer.beginStripTarget(scratch.get(), y, rows);
-            renderer.clearScreen(0x00);
-            renderGrayBody();
-            renderer.endStripTarget();
-            renderer.writeGrayscalePlaneStrip(true, scratch.get(), y, rows);
-          }
-          renderer.setRenderMode(GfxRenderer::GRAYSCALE_MSB);
-          for (int y = 0; y < gh; y += kStripRows) {
-            const int rows = (gh - y < kStripRows) ? (gh - y) : kStripRows;
-            renderer.beginStripTarget(scratch.get(), y, rows);
-            renderer.clearScreen(0x00);
-            renderGrayBody();
-            renderer.endStripTarget();
-            renderer.writeGrayscalePlaneStrip(false, scratch.get(), y, rows);
-          }
-          renderer.displayGrayBuffer();
-          renderer.setRenderMode(GfxRenderer::BW);
-          renderer.cleanupGrayscaleWithFrameBuffer();
-        } else if (overlapRefresh || combinedBase) {
-          renderer.cleanupGrayscaleWithFrameBuffer();
-        }
-      }
-    } else if (useGray) {
-      ReaderUtils::displayBaseWithRefreshCycle(renderer, pagesUntilFullRefresh_);
-      ReaderUtils::renderAntiAliased(renderer, renderGrayBody);
-    } else {
-      ReaderUtils::displayWithRefreshCycle(renderer, pagesUntilFullRefresh_);
-    }
+    displayReaderPage(target, grayBodyRect, grayBodyStyle, grayLineHeight);
   } else {
     renderer.displayBuffer();
   }
