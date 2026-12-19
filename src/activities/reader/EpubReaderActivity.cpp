@@ -617,6 +617,16 @@ void EpubReaderActivity::startClipSelection(const int initialX, const int initia
       requestUpdate();
       return;
     }
+    if (clipping.action == ClippingResult::Action::ShareQr) {
+      auto qr = makeUniqueNoThrow<QrDisplayActivity>(renderer, mappedInput, clipping.text);
+      if (!qr) {
+        LOG_ERR("CLIP", "OOM: QR display activity");
+        requestUpdate();
+        return;
+      }
+      startActivityForResult(std::move(qr), [this](const ActivityResult&) { requestUpdate(); });
+      return;
+    }
     if (clipping.action == ClippingResult::Action::Lookup) {
       auto page = section ? section->loadPage(section->currentPage) : nullptr;
       if (!page) {
