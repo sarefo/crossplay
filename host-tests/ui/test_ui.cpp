@@ -11527,13 +11527,16 @@ void testTheReaderPagesAndArchives() {
   buildInstaReader(overlay, model);
   const int16_t barY = static_cast<int16_t>(ctx.height - toybox::kGutter - toybox::kPillHeight / 2);
   bool sawBack = false;
+  bool sawQr = false;
   bool sawArchive = false;
   for (int x = toybox::kMargin; x < ctx.width - toybox::kMargin; x += 8) {
     const fui::ActionEvent event = overlay.tap(x, barY);
     if (event.action == instapaperui::ActionCloseReader) sawBack = true;
+    if (event.action == instapaperui::ActionShareQr) sawQr = true;
     if (event.action == instapaperui::ActionArchive) sawArchive = true;
   }
   CHECK(sawBack);
+  CHECK(sawQr);
   CHECK(sawArchive);
 
   // Landscape with bottom bezel safe area: tapping right near the bottom edge

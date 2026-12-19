@@ -99,6 +99,7 @@ class InstapaperActivity final : public Activity {
   void flushReadingSession();
   void showStatusMessage(StrId message);
   void cycleReaderOrientation(bool clockwise);
+  std::string currentPageText() const;
   std::unique_ptr<Page> buildSelectionPage(uint32_t firstLine) const;
   void startSelection(int initialX, int initialY, ClipSelectionActivity::Mode mode = ClipSelectionActivity::Mode::Clip);
   void ensureLineCache(int fontId, int16_t width);

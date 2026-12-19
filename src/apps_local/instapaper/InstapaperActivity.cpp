@@ -24,6 +24,7 @@
 #include "../../SilentRestart.h"
 #include "../../activities/network/WifiSelectionActivity.h"
 #include "../../activities/reader/DictionaryWordSelectActivity.h"
+#include "../../activities/reader/QrDisplayActivity.h"
 #include "../../activities/reader/ReaderUtils.h"
 #include "../../clippings/ClippingsManager.h"
 #include "../../components/UITheme.h"
@@ -676,6 +677,18 @@ void InstapaperActivity::loop() {
       readerOverlayOpen_ = false;
       closeArticle();
       break;
+    case instapaperui::ActionShareQr:
+      readerOverlayOpen_ = false;
+      if (openId_ != 0) {
+        const std::string link = "https://www.instapaper.com/read/" + std::to_string(static_cast<long long>(openId_));
+        auto qr = makeUniqueNoThrow<QrDisplayActivity>(renderer, mappedInput, currentPageText(), link);
+        if (qr) {
+          startActivityForResult(std::move(qr), [this](const ActivityResult&) { requestUpdate(); });
+        } else {
+          requestUpdate();
+        }
+      }
+      break;
     case instapaperui::ActionUndoArchive:
       undoArchive();
       break;
@@ -1088,6 +1101,22 @@ void InstapaperActivity::cycleReaderOrientation(const bool clockwise) {
   requestUpdate();
 }
 
+std::string InstapaperActivity::currentPageText() const {
+  std::string out;
+  if (cachedLines_.empty() || visibleLines_ == 0 || topLine_ >= cachedLines_.size()) return out;
+  const uint32_t end = std::min<uint32_t>(topLine_ + visibleLines_, static_cast<uint32_t>(cachedLines_.size()));
+  for (uint32_t row = topLine_; row < end; ++row) {
+    const LineSpan& span = cachedLines_[row];
+    if (span.len == 0) {
+      if (!out.empty() && out.back() != '\n') out += "\n\n";
+      continue;
+    }
+    if (!out.empty() && out.back() != '\n') out.push_back(' ');
+    out.append(document_, span.start, span.len);
+  }
+  return out;
+}
+
 std::unique_ptr<Page> InstapaperActivity::buildSelectionPage(const uint32_t firstLine) const {
   if (readerFontId_ == 0 || readerLineHeight_ <= 0 || visibleLines_ == 0 || firstLine >= cachedLines_.size()) {
     return nullptr;
@@ -1211,6 +1240,17 @@ void InstapaperActivity::startSelection(const int initialX, const int initialY,
         return;
       }
       startActivityForResult(std::move(lookup), [this](const ActivityResult&) { requestUpdate(); });
+      return;
+    }
+
+    if (clipping.action == ClippingResult::Action::ShareQr) {
+      auto qr = makeUniqueNoThrow<QrDisplayActivity>(renderer, mappedInput, clipping.text);
+      if (!qr) {
+        LOG_ERR("INSTA", "OOM: QrDisplayActivity");
+        requestUpdate();
+        return;
+      }
+      startActivityForResult(std::move(qr), [this](const ActivityResult&) { requestUpdate(); });
       return;
     }
 
