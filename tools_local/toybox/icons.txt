@@ -493,3 +493,6 @@ pomodoro = timer
 # TRAIN TRACKS: a curved length of track with its sleepers, which is the game's
 # own material. Spliced into ToyboxIcons.h by hand (see the warning at the top).
 traintracks = train-track
+# TIC-TAC-TOE: a grid with an X in the open bottom-right cell. Distinct from
+# `grid-2x2` (Connections) and `hash` (Sudoku). Spliced into ToyboxIcons.h by hand.
+tictactoe = grid-2x2-x
