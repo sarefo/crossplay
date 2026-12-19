@@ -417,31 +417,44 @@ void buildReaderChrome(toybox::Screen& screen, const ReaderModel& model) {
     screen.target().fill(fui::makeRect(0, barY, device.width, toybox::kHairline), fui::Paint::solid(fui::Color::Black));
 
     const int16_t btnY = static_cast<int16_t>(barY + toybox::kGutter);
-    const int16_t halfW = static_cast<int16_t>((barW - toybox::kGutter) / 2);
-    const int16_t rightW = static_cast<int16_t>(barW - halfW - toybox::kGutter);
+    int16_t qrW = static_cast<int16_t>(screen.target().measureText(buttonStyle.font, "QR", buttonStyle).width + 32);
+    if (qrW < 68) qrW = 68;
+    if (qrW > barW / 4) qrW = static_cast<int16_t>(barW / 4);
+    const int16_t sideTotal = static_cast<int16_t>(barW - qrW - toybox::kGutter * 2);
+    const int16_t leftW = static_cast<int16_t>(sideTotal / 2);
+    const int16_t rightW = static_cast<int16_t>(sideTotal - leftW);
     const int16_t bottomPad = static_cast<int16_t>(toybox::kGutter + device.safeArea.bottom);
     const int16_t rightPad = static_cast<int16_t>(device.width - (barX + barW));
     const int16_t midLeftPad = static_cast<int16_t>(toybox::kGutter / 2);
     const int16_t midRightPad = static_cast<int16_t>(toybox::kGutter - midLeftPad);
 
-    // Extend both hit rects to the outer edges of the bottom overlay bar (all
-    // the way to device.height and up to barY) so a thumb near the bezel in
+    // Extend hit rects to the outer edges of the bottom overlay bar (all the
+    // way to device.height and up to barY) so a thumb near the bezel in
     // landscape never falls through the safe-area margin and dismisses the bar.
     fui::ButtonProps back;
-    back.label = fitButtonLabel(screen.target(), buttonStyle, halfW, "BACK TO LIST", "LIST");
+    back.label = fitButtonLabel(screen.target(), buttonStyle, leftW, "BACK TO LIST", "LIST");
     back.action = ActionCloseReader;
     back.text = buttonStyle;
     back.hitPadding = fui::Insets{toybox::kGutter, midLeftPad, bottomPad, barX};
-    screen.button(back, fui::makeRect(barX, btnY, halfW, kFooterHeight));
+    screen.button(back, fui::makeRect(barX, btnY, leftW, kFooterHeight));
 
+    const int16_t qrX = static_cast<int16_t>(barX + leftW + toybox::kGutter);
+    fui::ButtonProps qr;
+    qr.label = "QR";
+    qr.action = ActionShareQr;
+    qr.text = buttonStyle;
+    qr.styles = toybox::rowStyles();
+    qr.hitPadding = fui::Insets{toybox::kGutter, midLeftPad, bottomPad, midRightPad};
+    screen.button(qr, fui::makeRect(qrX, btnY, qrW, kFooterHeight));
+
+    const int16_t archiveX = static_cast<int16_t>(qrX + qrW + toybox::kGutter);
     fui::ButtonProps archive;
     archive.label = "ARCHIVE";
     archive.action = ActionArchive;
     archive.text = buttonStyle;
     archive.styles = toybox::rowStyles();
     archive.hitPadding = fui::Insets{toybox::kGutter, rightPad, bottomPad, midRightPad};
-    screen.button(archive,
-                  fui::makeRect(static_cast<int16_t>(barX + halfW + toybox::kGutter), btnY, rightW, kFooterHeight));
+    screen.button(archive, fui::makeRect(archiveX, btnY, rightW, kFooterHeight));
     return;
   }
 
