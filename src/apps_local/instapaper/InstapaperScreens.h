@@ -55,6 +55,7 @@ enum : fui::ActionId {
   ActionCloseReader = 332,
   ActionArchiveNext = 333,
   ActionToggleSort = 334,
+  ActionShareQr = 335,
 };
 
 // --- The queue -----------------------------------------------------------
