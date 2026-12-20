@@ -204,10 +204,10 @@ void buildTileDeck(const int tileCount, uint8_t* pairTiles, uint32_t& rng) {
   } else {
     // Mini (64 tiles = 32 pairs = 16 quads across all suits).
     static constexpr uint8_t kMiniQuads[15] = {
-        0, 1, 2, 3,     // Dots 1-4
-        9, 10, 11, 12,  // Bamboo 1-4
-        18, 19, 20, 21, // Characters 1-4
-        31, 32, 33,     // Dragons Red, Green, White
+        0,  1,  2,  3,   // Dots 1-4
+        9,  10, 11, 12,  // Bamboo 1-4
+        18, 19, 20, 21,  // Characters 1-4
+        31, 32, 33,      // Dragons Red, Green, White
     };
     for (int i = 0; i < 15 && p + 4 <= tileCount; ++i) {
       const uint8_t t = kMiniQuads[i];
@@ -416,8 +416,7 @@ bool Game::removePair(const int idxA, const int idxB) {
   if (!tilesMatch(tiles_[idxA], tiles_[idxB])) return false;
 
   if (moveCount_ < kMaxMoves) {
-    history_[moveCount_] =
-        Move{static_cast<uint8_t>(idxA), static_cast<uint8_t>(idxB), tiles_[idxA], tiles_[idxB]};
+    history_[moveCount_] = Move{static_cast<uint8_t>(idxA), static_cast<uint8_t>(idxB), tiles_[idxA], tiles_[idxB]};
   }
   present_[idxA] = 0;
   present_[idxB] = 0;
@@ -573,8 +572,8 @@ int Game::drawOrder(uint8_t* out, const int maxOut) const {
     int j = i - 1;
     while (j >= 0) {
       const Slot& js = slots_[out[j]];
-      const bool after = (js.z > ks.z) || (js.z == ks.z && js.y > ks.y) ||
-                         (js.z == ks.z && js.y == ks.y && js.x > ks.x);
+      const bool after =
+          (js.z > ks.z) || (js.z == ks.z && js.y > ks.y) || (js.z == ks.z && js.y == ks.y && js.x > ks.x);
       if (!after) break;
       out[j + 1] = out[j];
       j--;

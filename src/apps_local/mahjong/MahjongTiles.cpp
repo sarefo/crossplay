@@ -380,9 +380,9 @@ void drawDragon(toybox::Screen& screen, const fui::Rect& in, const int rank, con
 
   // White Dragon (白): iconic ornamental double rectangular frame ("soap" tile).
   const int16_t outerPad = 3;
-  const fui::Rect outer = fui::makeRect(static_cast<int16_t>(in.x + outerPad), static_cast<int16_t>(in.y + outerPad),
-                                        static_cast<int16_t>(in.width - outerPad * 2),
-                                        static_cast<int16_t>(in.height - outerPad * 2));
+  const fui::Rect outer =
+      fui::makeRect(static_cast<int16_t>(in.x + outerPad), static_cast<int16_t>(in.y + outerPad),
+                    static_cast<int16_t>(in.width - outerPad * 2), static_cast<int16_t>(in.height - outerPad * 2));
   t.stroke(outer, pFg, 2);
   const int16_t innerPad = static_cast<int16_t>(in.width >= 46 ? 8 : 7);
   if (in.width > innerPad * 2 + 4 && in.height > innerPad * 2 + 4) {
@@ -532,12 +532,12 @@ void drawTile(toybox::Screen& screen, const fui::Rect& face, const int16_t depth
                          depth),
            black);
     if (depth >= 3) {
-      t.fill(fui::makeRect(static_cast<int16_t>(face.x + depth), face.bottom(), static_cast<int16_t>(face.width - 1),
-                           1),
-             white);
-      t.fill(fui::makeRect(face.right(), static_cast<int16_t>(face.y + depth), 1,
-                           static_cast<int16_t>(face.height - 1)),
-             white);
+      t.fill(
+          fui::makeRect(static_cast<int16_t>(face.x + depth), face.bottom(), static_cast<int16_t>(face.width - 1), 1),
+          white);
+      t.fill(
+          fui::makeRect(face.right(), static_cast<int16_t>(face.y + depth), 1, static_cast<int16_t>(face.height - 1)),
+          white);
     }
   }
 
@@ -562,18 +562,18 @@ void drawTile(toybox::Screen& screen, const fui::Rect& face, const int16_t depth
              white, 1, 2);
   }
   if (state == TileState::Hinted) {
-    const fui::Rect hintBox = fui::makeRect(static_cast<int16_t>(face.x + 3), static_cast<int16_t>(face.y + 3),
-                                            static_cast<int16_t>(face.width - 6),
-                                            static_cast<int16_t>(face.height - 6));
+    const fui::Rect hintBox =
+        fui::makeRect(static_cast<int16_t>(face.x + 3), static_cast<int16_t>(face.y + 3),
+                      static_cast<int16_t>(face.width - 6), static_cast<int16_t>(face.height - 6));
     toybox::bracket(screen, hintBox, 8, 2);
   }
 
   // 3. Tile face artwork.
   const int16_t pad = 4;
   if (face.width <= pad * 2 + 8 || face.height <= pad * 2 + 8) return;
-  const fui::Rect in = fui::makeRect(static_cast<int16_t>(face.x + pad), static_cast<int16_t>(face.y + pad),
-                                     static_cast<int16_t>(face.width - pad * 2),
-                                     static_cast<int16_t>(face.height - pad * 2));
+  const fui::Rect in =
+      fui::makeRect(static_cast<int16_t>(face.x + pad), static_cast<int16_t>(face.y + pad),
+                    static_cast<int16_t>(face.width - pad * 2), static_cast<int16_t>(face.height - pad * 2));
 
   const Suit s = suitOf(tile);
   const int r = rankOf(tile);

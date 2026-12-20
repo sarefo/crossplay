@@ -78,8 +78,8 @@ void drawLayoutPreview(toybox::Screen& screen, const fui::Rect& box, const Layou
     int j = i - 1;
     while (j >= 0) {
       const Slot& js = slots[order[j]];
-      const bool after = (js.z > ks.z) || (js.z == ks.z && js.y > ks.y) ||
-                         (js.z == ks.z && js.y == ks.y && js.x > ks.x);
+      const bool after =
+          (js.z > ks.z) || (js.z == ks.z && js.y > ks.y) || (js.z == ks.z && js.y == ks.y && js.x > ks.x);
       if (!after) break;
       order[j + 1] = order[j];
       j--;
@@ -364,9 +364,9 @@ void buildBoard(toybox::Screen& screen, const BoardModel& model, Layout& layout)
     fui::TextStyle h;
     h.font = toybox::kUiFont;
     h.align = fui::TextAlign::Center;
-    target.text(toybox::inkCentred(fui::makeRect(card.x + 16, static_cast<int16_t>(card.y + 18),
-                                                 static_cast<int16_t>(cardW - 32), 34),
-                                   toybox::kUiCut),
+    target.text(toybox::inkCentred(
+                    fui::makeRect(card.x + 16, static_cast<int16_t>(card.y + 18), static_cast<int16_t>(cardW - 32), 34),
+                    toybox::kUiCut),
                 "NO MORE MOVES", h);
 
     fui::TextStyle note;
@@ -463,8 +463,8 @@ void buildSettings(toybox::Screen& screen, const SettingsModel& model) {
     done.action = ActionButton;
     done.value = ButtonDone;
     done.borderEdges = fui::EdgesNone;
-    screen.button(done, fui::makeRect(static_cast<int16_t>(kSideMargin + bw + toybox::kGutter), rowY, bw,
-                                      toybox::kPillHeight));
+    screen.button(
+        done, fui::makeRect(static_cast<int16_t>(kSideMargin + bw + toybox::kGutter), rowY, bw, toybox::kPillHeight));
   } else {
     fui::ButtonProps done;
     done.label = "DONE";
@@ -514,17 +514,17 @@ void buildRules(toybox::Screen& screen) {
   const int16_t totalW = static_cast<int16_t>(tw * 6 + gap * 5);
   const int16_t sx = static_cast<int16_t>((band.width - totalW) / 2);
 
-  drawTile(screen, fui::makeRect(sx, sampleY, tw, th), 4, 0, TileState::Free);                   // 1-Dot
+  drawTile(screen, fui::makeRect(sx, sampleY, tw, th), 4, 0, TileState::Free);  // 1-Dot
   drawTile(screen, fui::makeRect(static_cast<int16_t>(sx + (tw + gap) * 1), sampleY, tw, th), 4, 9,
-           TileState::Selected);                                                                 // 1-Bamboo selected
+           TileState::Selected);  // 1-Bamboo selected
   drawTile(screen, fui::makeRect(static_cast<int16_t>(sx + (tw + gap) * 2), sampleY, tw, th), 4, 31,
-           TileState::Blocked);                                                                  // Red Dragon blocked
+           TileState::Blocked);  // Red Dragon blocked
   drawTile(screen, fui::makeRect(static_cast<int16_t>(sx + (tw + gap) * 3), sampleY, tw, th), 4, 33,
-           TileState::Hinted);                                                                   // White Dragon hinted
+           TileState::Hinted);  // White Dragon hinted
   drawTile(screen, fui::makeRect(static_cast<int16_t>(sx + (tw + gap) * 4), sampleY, tw, th), 4, 34,
-           TileState::Free);                                                                     // Flower
+           TileState::Free);  // Flower
   drawTile(screen, fui::makeRect(static_cast<int16_t>(sx + (tw + gap) * 5), sampleY, tw, th), 4, 38,
-           TileState::Free);                                                                     // Season
+           TileState::Free);  // Season
 
   static constexpr const char* kCaptions[6] = {"FREE", "PICKED", "BLOCKED", "HINT", "FLOWER", "SEASON"};
   fui::TextStyle cap;
@@ -542,8 +542,8 @@ void buildRules(toybox::Screen& screen) {
   done.action = ActionButton;
   done.value = ButtonDone;
   done.borderEdges = fui::EdgesNone;
-  screen.button(done, fui::makeRect(kSideMargin, rowY, static_cast<int16_t>(band.width - kSideMargin * 2),
-                                    toybox::kPillHeight));
+  screen.button(
+      done, fui::makeRect(kSideMargin, rowY, static_cast<int16_t>(band.width - kSideMargin * 2), toybox::kPillHeight));
 }
 
 void buildWin(toybox::Screen& screen, const WinModel& model) {
@@ -598,8 +598,8 @@ void buildWin(toybox::Screen& screen, const WinModel& model) {
   menu.action = ActionButton;
   menu.value = ButtonMenu;
   menu.styles = toybox::rowStyles();
-  screen.button(menu, fui::makeRect(static_cast<int16_t>(band.width / 2 + toybox::kGutter / 2), btnY, btnW,
-                                    toybox::kPillHeight));
+  screen.button(
+      menu, fui::makeRect(static_cast<int16_t>(band.width / 2 + toybox::kGutter / 2), btnY, btnW, toybox::kPillHeight));
 
   // Decorative honor-tile parade across the foot of the screen.
   static constexpr uint8_t kParade[9] = {0, 9, 27, 28, 31, 32, 33, 34, 38};

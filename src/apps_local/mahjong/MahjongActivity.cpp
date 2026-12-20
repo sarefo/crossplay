@@ -211,7 +211,8 @@ void MahjongActivity::routeButton(const int button) {
       selected = -1;
       clearHint();
       hintCycle = 0;
-      const uint32_t seed = static_cast<uint32_t>(millis()) ^ (static_cast<uint32_t>(game.shuffleCount() + 1) * 1664525u);
+      const uint32_t seed =
+          static_cast<uint32_t>(millis()) ^ (static_cast<uint32_t>(game.shuffleCount() + 1) * 1664525u);
       if (game.reshuffle(seed)) {
         saveGame();
         unsaved = 0;
