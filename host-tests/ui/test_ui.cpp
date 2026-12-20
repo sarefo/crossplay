@@ -25,6 +25,7 @@
 #include "../../src/apps_local/connections/ConnectionsScreens.h"
 #include "../../src/apps_local/dungeon/DungeonScreens.h"
 #include "../../src/apps_local/forehead/ForeheadScreens.h"
+#include "../../src/apps_local/game2048/Game2048Screens.h"
 #include "../../src/apps_local/go/GoScreens.h"
 #include "../../src/apps_local/hackernews/HackerNewsScreens.h"
 #include "../../src/apps_local/hearts/HeartsBrain.h"
@@ -1610,6 +1611,72 @@ void triviaReportScreensClearTheChrome() {
     triviaui::buildNotice(screen, model);
     CHECK(notice.target.drew("REPORT SENT"));
     CHECK(bandRectOf(notice.target).height > 0);
+  }
+}
+
+void game2048ScreensClearTheChrome() {
+  const fui::DeviceContext ctx = device();
+  const fui::InputSnapshot noInput{};
+  game2048::Game game;
+  game.startNew(12345u, 2048u);
+
+  {
+    Rendered board;
+    game2048ui::BoardLayout layout;
+    toybox::Frame frame(board.target, ctx, noInput, board.interactions);
+    toybox::Screen screen(frame, toybox::themeTokens());
+    game2048ui::BoardModel model;
+    model.game = &game;
+    game2048ui::buildBoard(screen, model, layout);
+    CHECK(board.target.drew("2048"));
+    CHECK(board.target.drew("UNDO"));
+    CHECK(board.target.drew("MENU"));
+    CHECK(!board.interactions.overflowed());
+    CHECK(bandRectOf(board.target).height == toybox::kHeaderHeight);
+
+    // Cross tap zones: middle edge tiles and outer side bands slide cleanly;
+    // the four corner tiles and centre 2x2 are dead-zones.
+    game2048::Dir dir = game2048::Dir::Left;
+    const auto centerOf = [&](const int idx) {
+      return fui::Point{static_cast<int16_t>(layout.cellRect[idx].x + layout.cellRect[idx].width / 2),
+                        static_cast<int16_t>(layout.cellRect[idx].y + layout.cellRect[idx].height / 2)};
+    };
+    const fui::Point topMid = centerOf(1);
+    const fui::Point botMid = centerOf(14);
+    const fui::Point leftMid = centerOf(4);
+    const fui::Point rightMid = centerOf(11);
+    const fui::Point cornerTR = centerOf(3);
+    const fui::Point innerMid = centerOf(5);
+    CHECK(layout.tapDirection(topMid.x, topMid.y, dir) && dir == game2048::Dir::Up);
+    CHECK(layout.tapDirection(botMid.x, botMid.y, dir) && dir == game2048::Dir::Down);
+    CHECK(layout.tapDirection(leftMid.x, leftMid.y, dir) && dir == game2048::Dir::Left);
+    CHECK(layout.tapDirection(rightMid.x, rightMid.y, dir) && dir == game2048::Dir::Right);
+    CHECK(!layout.tapDirection(cornerTR.x, cornerTR.y, dir));
+    CHECK(!layout.tapDirection(innerMid.x, innerMid.y, dir));
+  }
+  {
+    Rendered menu;
+    toybox::Frame frame(menu.target, ctx, noInput, menu.interactions);
+    toybox::Screen screen(frame, toybox::themeTokens());
+    game2048ui::MenuModel model;
+    model.game = &game;
+    model.hasResume = true;
+    model.bestScore = 4096u;
+    model.bestTile = 512u;
+    model.played = 3;
+    game2048ui::buildMenu(screen, model);
+    CHECK(menu.target.drew("RESUME"));
+    CHECK(!menu.interactions.overflowed());
+    CHECK(bandRectOf(menu.target).height == toybox::kHeaderHeight);
+  }
+  {
+    Rendered rules;
+    toybox::Frame frame(rules.target, ctx, noInput, rules.interactions);
+    toybox::Screen screen(frame, toybox::themeTokens());
+    game2048ui::buildRules(screen);
+    CHECK(rules.target.drew("DONE"));
+    CHECK(!rules.interactions.overflowed());
+    CHECK(bandRectOf(rules.target).height == toybox::kHeaderHeight);
   }
 }
 
@@ -19358,6 +19425,7 @@ int main() {
   testReadingStatsWithoutAClockShowsOnlyHowToSetIt();
   testReadingStatsBooksPageThroughTheYear();
   testReadingStatsTitlesFitTheirBox();
+  game2048ScreensClearTheChrome();
 
   std::printf("chrome probe: %d header renders measured, %d renders had no band\n", chromeScreensMeasured,
               chromeScreensSkipped);

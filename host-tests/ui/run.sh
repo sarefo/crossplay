@@ -46,6 +46,8 @@ mkdir -p "$BUILD_DIR"
   ../../src/apps_local/dungeon/DungeonScreens.cpp \
   ../../src/apps_local/forehead/ForeheadCore.cpp \
   ../../src/apps_local/forehead/ForeheadScreens.cpp \
+  ../../src/apps_local/game2048/Game2048Core.cpp \
+  ../../src/apps_local/game2048/Game2048Screens.cpp \
   ../../src/apps_local/hackernews/HackerNewsScreens.cpp \
   ../../src/apps_local/rss/RssScreens.cpp \
   ../../src/apps_local/hex/HexScreens.cpp \
