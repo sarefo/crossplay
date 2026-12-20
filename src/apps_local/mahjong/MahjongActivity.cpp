@@ -6,6 +6,7 @@
 
 #include <cstring>
 
+#include "../../CrossPointSettings.h"
 #include "../../activities/ActivityManager.h"
 #include "../Shelf.h"
 #include "../ui/Toybox.h"
@@ -32,6 +33,15 @@ struct ConfigData {
   uint8_t shadeBlocked = 1;
 };
 
+// Respect the user's chosen landscape direction (CW vs CCW); default to CCW
+// (native panel orientation, matching Solitaire and Hearts) when reading in
+// portrait.
+GfxRenderer::Orientation desiredOrientation() {
+  return SETTINGS.orientation == CrossPointSettings::ORIENTATION::LANDSCAPE_CW
+             ? GfxRenderer::Orientation::LandscapeClockwise
+             : GfxRenderer::Orientation::LandscapeCounterClockwise;
+}
+
 }  // namespace
 
 std::unique_ptr<Activity> MahjongActivity::create(GfxRenderer& renderer, MappedInputManager& mappedInput) {
@@ -40,6 +50,7 @@ std::unique_ptr<Activity> MahjongActivity::create(GfxRenderer& renderer, MappedI
 
 uint32_t MahjongActivity::surfaceMeaning() const {
   uint32_t h = paintclock::mixMeaning(paintclock::kMeaningSeed, static_cast<uint32_t>(view));
+  h = paintclock::mixMeaning(h, static_cast<uint32_t>(desiredOrientation()));
   h = paintclock::mixMeaning(h, static_cast<uint32_t>(game.layout()));
   h = paintclock::mixMeaning(h, static_cast<uint32_t>(game.remaining()));
   h = paintclock::mixMeaning(h, static_cast<uint32_t>(game.shuffleCount()));
@@ -47,7 +58,7 @@ uint32_t MahjongActivity::surfaceMeaning() const {
 }
 
 void MahjongActivity::onEnter() {
-  renderer.setOrientation(GfxRenderer::Orientation::LandscapeCounterClockwise);
+  renderer.setOrientation(desiredOrientation());
   toybox::ensureFonts(renderer);
   themeTokens_ = toybox::themeTokens();
   themeTokens_.headerHeight = ui::kHeaderBand;
@@ -226,6 +237,14 @@ void MahjongActivity::routeButton(const int button) {
 }
 
 void MahjongActivity::loop() {
+  const GfxRenderer::Orientation want = desiredOrientation();
+  if (renderer.getOrientation() != want) {
+    renderer.setOrientation(want);
+    flashOnNextPaint = true;
+    requestUpdate();
+    return;
+  }
+
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
     if (view == View::Menu) {
       shelf::leave(renderer, mappedInput);
@@ -268,6 +287,11 @@ void MahjongActivity::loop() {
 }
 
 void MahjongActivity::render(RenderLock&&) {
+  const GfxRenderer::Orientation want = desiredOrientation();
+  if (renderer.getOrientation() != want) {
+    renderer.setOrientation(want);
+    flashOnNextPaint = true;
+  }
   renderer.clearScreen();
   fui::GfxRendererTarget target = toybox::makeTarget(renderer, toybox::toyboxFaces());
   const fui::InputSnapshot noInput{};
