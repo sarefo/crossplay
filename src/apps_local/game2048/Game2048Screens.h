@@ -42,24 +42,54 @@ struct BoardLayout {
     return x >= playArea.x && x < playArea.x + playArea.width && y >= playArea.y && y < playArea.y + playArea.height;
   }
 
-  // Maps a tap on any of the four sides around/inside the board to a slide
-  // direction using 4 compass quadrants, leaving a small dead-zone at center.
+  // Maps a tap on any of the four sides to a slide direction using a cross
+  // aligned to the 4x4 grid so ambiguous corners and the centre 2x2 are dead:
+  //   - Outside boardRect: directly above/below -> Up/Down, left/right -> Left/Right
+  //     (the four outer diagonal corners are ignored).
+  //   - Inside boardRect: middle two tiles along each edge -> that edge's direction;
+  //     the four corner tiles and centre 2x2 tiles are ignored.
   bool tapDirection(const int x, const int y, game2048::Dir& outDir) const {
-    if (!inPlayArea(x, y) || boardRect.width <= 0) return false;
-    const int bcx = boardRect.x + boardRect.width / 2;
-    const int bcy = boardRect.y + boardRect.height / 2;
-    const int dx = x - bcx;
-    const int dy = y - bcy;
-    const int adx = dx < 0 ? -dx : dx;
-    const int ady = dy < 0 ? -dy : dy;
-    const int deadZone = boardRect.width / 7;
-    if (adx < deadZone && ady < deadZone) return false;
-    if (adx >= ady) {
-      outDir = dx < 0 ? game2048::Dir::Left : game2048::Dir::Right;
-    } else {
-      outDir = dy < 0 ? game2048::Dir::Up : game2048::Dir::Down;
+    if (!inPlayArea(x, y) || boardRect.width <= 0 || boardRect.height <= 0) return false;
+    const int bx1 = boardRect.x;
+    const int bx2 = boardRect.x + boardRect.width;
+    const int by1 = boardRect.y;
+    const int by2 = boardRect.y + boardRect.height;
+
+    const bool inX = (x >= bx1 && x < bx2);
+    const bool inY = (y >= by1 && y < by2);
+    if (!inX || !inY) {
+      if (inX && y < by1) {
+        outDir = game2048::Dir::Up;
+        return true;
+      }
+      if (inX && y >= by2) {
+        outDir = game2048::Dir::Down;
+        return true;
+      }
+      if (inY && x < bx1) {
+        outDir = game2048::Dir::Left;
+        return true;
+      }
+      if (inY && x >= bx2) {
+        outDir = game2048::Dir::Right;
+        return true;
+      }
+      return false;
     }
-    return true;
+
+    const int qx = boardRect.width / 4;
+    const int qy = boardRect.height / 4;
+    const bool inMidX = (x >= bx1 + qx && x < bx2 - qx);
+    const bool inMidY = (y >= by1 + qy && y < by2 - qy);
+    if (inMidX && !inMidY) {
+      outDir = (y < by1 + qy) ? game2048::Dir::Up : game2048::Dir::Down;
+      return true;
+    }
+    if (inMidY && !inMidX) {
+      outDir = (x < bx1 + qx) ? game2048::Dir::Left : game2048::Dir::Right;
+      return true;
+    }
+    return false;
   }
 };
 
