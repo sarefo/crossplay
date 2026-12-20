@@ -128,8 +128,10 @@ class Game {
   bool won() const { return tileCount_ > 0 && remaining_ == 0; }
   bool stuck() const { return remaining_ > 0 && openPairCount() == 0; }
 
-  // Re-arranges remaining tiles on their current positions into a guaranteed-
-  // solvable arrangement. Clears undo history (cannot undo across a shuffle).
+  // Re-arranges remaining tiles into a guaranteed-solvable arrangement.
+  // Keeps current positions when peelable; flattens onto open lower-layer
+  // slots if the remaining stack geometry itself is deadlocked. Clears undo
+  // history (cannot undo across a shuffle).
   bool reshuffle(uint32_t seed);
 
   // Back-to-front draw order indices (z ascending, y ascending, x ascending).
@@ -141,7 +143,8 @@ class Game {
 
  private:
   void loadLayout(LayoutId layout);
-  bool peelAssign(const uint8_t* activeIdx, int activeCount, const uint8_t* pairTiles, uint32_t& rng);
+  bool peelAssign(const uint8_t* activeIdx, int activeCount, const uint8_t* pairTiles, uint32_t& rng,
+                  bool avoidVerticalMatch);
 
   LayoutId layout_ = LayoutId::Mini;
   int tileCount_ = 0;

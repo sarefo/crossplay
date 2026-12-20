@@ -72,6 +72,19 @@ void testDealsHaveValidDeckAndOpenPairs() {
       for (int c = 0; c < 36; ++c) {
         assert((counts[c] % 2) == 0);
       }
+
+      // No two matching tiles may overlap vertically, so a 2-tile vertical
+      // deadlock is impossible on any fresh deal.
+      for (int i = 0; i < g.tileCount(); ++i) {
+        for (int j = i + 1; j < g.tileCount(); ++j) {
+          if (!tilesMatch(g.tile(i), g.tile(j))) continue;
+          const Slot& a = g.slot(i);
+          const Slot& b = g.slot(j);
+          const int dx = a.x >= b.x ? (a.x - b.x) : (b.x - a.x);
+          const int dy = a.y >= b.y ? (a.y - b.y) : (b.y - a.y);
+          assert(dx >= 2 || dy >= 2);
+        }
+      }
     }
   }
 }
@@ -143,6 +156,61 @@ void testReshufflePreservesTilesAndOpensMoves() {
   assert(std::memcmp(groupsBefore, groupsAfter, sizeof(groupsBefore)) == 0);
 }
 
+void testReshuffleFlattensVerticalDeadlock() {
+  Game base;
+  base.deal(LayoutId::Mini, 101u);
+
+  // Pick a z=1 tile and a z=0 tile directly underneath it.
+  int top = -1;
+  int bottom = -1;
+  for (int i = 0; i < base.tileCount() && top < 0; ++i) {
+    if (base.slot(i).z != 1) continue;
+    const Slot& a = base.slot(i);
+    for (int j = 0; j < base.tileCount(); ++j) {
+      const Slot& b = base.slot(j);
+      if (b.z != 0) continue;
+      const int dx = a.x >= b.x ? (a.x - b.x) : (b.x - a.x);
+      const int dy = a.y >= b.y ? (a.y - b.y) : (b.y - a.y);
+      if (dx < 2 && dy < 2) {
+        top = i;
+        bottom = j;
+        break;
+      }
+    }
+  }
+  assert(top >= 0 && bottom >= 0);
+
+  Game::Save s{};
+  base.save(s);
+  std::memset(s.present, 0, sizeof(s.present));
+  s.moveCount = 0;
+  s.present[top] = 1;
+  s.present[bottom] = 1;
+  s.tiles[top] = 0;
+  s.tiles[bottom] = 0;
+
+  Game g;
+  assert(g.restore(s));
+  assert(g.remaining() == 2);
+  assert(g.stuck());
+  assert(g.openPairCount() == 0);
+
+  assert(g.reshuffle(77u));
+  assert(g.remaining() == 2);
+  assert(!g.stuck());
+  assert(g.openPairCount() == 1);
+
+  // Save/restore must still succeed after flattening.
+  Game::Save after{};
+  g.save(after);
+  Game restored;
+  assert(restored.restore(after));
+  const Pair p = restored.findHint(0);
+  assert(p.valid());
+  assert(restored.removePair(p.a, p.b));
+  assert(restored.won());
+}
+
 void testDrawOrderIsMonotonic() {
   Game g;
   g.deal(LayoutId::Turtle, 7u);
@@ -165,6 +233,7 @@ int main() {
   testDealsHaveValidDeckAndOpenPairs();
   testPlayUndoHintAndSaveRestore();
   testReshufflePreservesTilesAndOpensMoves();
+  testReshuffleFlattensVerticalDeadlock();
   testDrawOrderIsMonotonic();
   std::puts("mahjong tests passed");
   return 0;
