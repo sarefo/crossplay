@@ -584,7 +584,7 @@ int Game::drawOrder(uint8_t* out, const int maxOut) const {
 }
 
 void Game::save(Save& out) const {
-  std::memset(&out, 0, sizeof(out));
+  out = Save{};
   out.layout = static_cast<uint8_t>(layout_);
   out.tileCount = static_cast<uint8_t>(tileCount_);
   out.moveCount = static_cast<uint8_t>(moveCount_);
