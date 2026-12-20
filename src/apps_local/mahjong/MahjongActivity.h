@@ -53,14 +53,13 @@ class MahjongActivity final : public Activity {
   mahjongui::Layout layout;
   View view = View::Menu;
 
-  mahjong::LayoutId preferredLayout = mahjong::LayoutId::Turtle;
+  mahjong::LayoutId preferredLayout = mahjong::LayoutId::Mini;
   bool shadeBlocked = true;
 
   bool hasGame = false;
   bool recorded = false;
   bool interactionsReady = false;
   bool flashOnNextPaint = false;
-  int paintsSinceFlash = 0;
   int unsaved = 0;
 
   int selected = -1;

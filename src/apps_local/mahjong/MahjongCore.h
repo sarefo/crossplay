@@ -30,10 +30,10 @@ enum class Suit : uint8_t {
 };
 
 enum class LayoutId : uint8_t {
-  Turtle = 0,    // Classic 144-tile Shanghai layout (15x8, 5 layers)
-  Fortress = 1,  // 144-tile four-tower castle (12x8, 4 layers)
-  Bridge = 2,    // 144-tile twin-arch bridge (12x8, 4 layers)
-  Mini = 3,      // 64-tile compact turtle (9x6, 4 layers, extra-large tiles)
+  Mini = 0,      // 64-tile compact turtle (9x6, 4 layers, extra-large tiles)
+  Turtle = 1,    // Classic 144-tile Shanghai layout (15x8, 5 layers)
+  Fortress = 2,  // 144-tile four-tower castle (12x8, 4 layers)
+  Bridge = 3,    // 144-tile twin-arch bridge (12x8, 4 layers)
   Count = 4,
 };
 
@@ -143,7 +143,7 @@ class Game {
   void loadLayout(LayoutId layout);
   bool peelAssign(const uint8_t* activeIdx, int activeCount, const uint8_t* pairTiles, uint32_t& rng);
 
-  LayoutId layout_ = LayoutId::Turtle;
+  LayoutId layout_ = LayoutId::Mini;
   int tileCount_ = 0;
   int remaining_ = 0;
   int moveCount_ = 0;
