@@ -141,6 +141,12 @@ int buildMini(Slot* out, const int maxOut) {
   return n;
 }
 
+bool slotsOverlapXY(const Slot& a, const Slot& b) {
+  const int dx = a.x >= b.x ? (a.x - b.x) : (b.x - a.x);
+  const int dy = a.y >= b.y ? (a.y - b.y) : (b.y - a.y);
+  return dx < 2 && dy < 2;
+}
+
 // Checks whether slot `i` is free within `occ` (a 0/1 occupancy mask over `slots`).
 bool slotIsFree(const Slot* slots, const uint8_t* occ, const int count, const int i) {
   if (i < 0 || i >= count || occ[i] == 0) return false;
@@ -312,7 +318,8 @@ void Game::loadLayout(const LayoutId layout) {
   tileCount_ = fillLayoutSlots(layout, slots_, kMaxTiles);
 }
 
-bool Game::peelAssign(const uint8_t* activeIdx, const int activeCount, const uint8_t* pairTiles, uint32_t& rng) {
+bool Game::peelAssign(const uint8_t* activeIdx, const int activeCount, const uint8_t* pairTiles, uint32_t& rng,
+                      const bool avoidVerticalMatch) {
   if (activeCount <= 0 || (activeCount % 2) != 0) return false;
 
   uint8_t occ[kMaxTiles] = {};
@@ -326,19 +333,31 @@ bool Game::peelAssign(const uint8_t* activeIdx, const int activeCount, const uin
 
   const int pairs = activeCount / 2;
   for (int step = 0; step < pairs; ++step) {
+    const uint8_t grp = matchGroup(pairTiles[step * 2]);
     int freeCount = 0;
     uint32_t totalWeight = 0;
     for (int i = 0; i < activeCount; ++i) {
       const uint8_t idx = activeIdx[i];
-      if (occ[idx] != 0 && slotIsFree(slots_, occ, tileCount_, idx)) {
-        freeList[freeCount] = idx;
-        // Weight higher layers more strongly so tall stacks peel cleanly before
-        // their supporting base collapses into a vertical deadlock.
-        const uint16_t w = static_cast<uint16_t>(1 + slots_[idx].z * 3);
-        weights[freeCount] = w;
-        totalWeight += w;
-        freeCount++;
+      if (occ[idx] == 0 || !slotIsFree(slots_, occ, tileCount_, idx)) continue;
+      if (avoidVerticalMatch) {
+        bool verticalConflict = false;
+        for (int j = 0; j < activeCount; ++j) {
+          const uint8_t other = activeIdx[j];
+          if (assigned[other] != kNoTile && matchGroup(assigned[other]) == grp &&
+              slotsOverlapXY(slots_[idx], slots_[other])) {
+            verticalConflict = true;
+            break;
+          }
+        }
+        if (verticalConflict) continue;
       }
+      freeList[freeCount] = idx;
+      // Weight higher layers more strongly so tall stacks peel cleanly before
+      // their supporting base collapses into a vertical deadlock.
+      const uint16_t w = static_cast<uint16_t>(1 + slots_[idx].z * 3);
+      weights[freeCount] = w;
+      totalWeight += w;
+      freeCount++;
     }
     if (freeCount < 2) return false;
 
@@ -396,11 +415,14 @@ void Game::deal(const LayoutId layout, const uint32_t seed) {
   uint8_t pairTiles[kMaxTiles] = {};
   buildTileDeck(tileCount_, pairTiles, rng);
 
-  // Reverse-peel until a guaranteed-solvable arrangement succeeds (usually
-  // attempt 1; cap at 64 attempts with deterministic fallback).
+  // Reverse-peel until a guaranteed-solvable deal with no vertically stacked
+  // matching tiles succeeds (usually attempt 1; cap at 64 attempts).
   bool ok = false;
   for (int attempt = 0; attempt < 64 && !ok; ++attempt) {
-    ok = peelAssign(activeIdx, tileCount_, pairTiles, rng);
+    ok = peelAssign(activeIdx, tileCount_, pairTiles, rng, true);
+  }
+  for (int attempt = 0; attempt < 64 && !ok; ++attempt) {
+    ok = peelAssign(activeIdx, tileCount_, pairTiles, rng, false);
   }
   if (!ok) {
     // Fallback: deterministic highest-layer-first peel.
@@ -529,12 +551,56 @@ bool Game::reshuffle(const uint32_t seed) {
   }
 
   bool ok = false;
-  for (int attempt = 0; attempt < 64 && !ok; ++attempt) {
-    ok = peelAssign(activeIdx, activeCount, pairTiles, rng);
+  for (int attempt = 0; attempt < 32 && !ok; ++attempt) {
+    ok = peelAssign(activeIdx, activeCount, pairTiles, rng, true);
+  }
+  for (int attempt = 0; attempt < 32 && !ok; ++attempt) {
+    ok = peelAssign(activeIdx, activeCount, pairTiles, rng, false);
   }
   if (!ok) {
-    // Even if an unusual leftover pillar shape cannot full-peel, place a
-    // matching pair on two currently free slots if at least two slots are free.
+    // The remaining stack geometry itself cannot be peeled (e.g. two tiles
+    // stacked directly on top of each other with only one free slot). Flatten
+    // the remaining tiles onto the lowest, most centered slots of the layout so
+    // reshuffle always rescues the board.
+    const LayoutInfo info = layoutInfo(layout_);
+    auto centerDist = [&](const Slot& s) -> int {
+      const int dx = (static_cast<int>(s.x) * 2 + 2) - info.spanX;
+      const int dy = (static_cast<int>(s.y) * 2 + 2) - info.spanY;
+      return (dx >= 0 ? dx : -dx) + (dy >= 0 ? dy : -dy);
+    };
+    auto comesAfter = [&](const Slot& a, const Slot& b) -> bool {
+      if (a.z != b.z) return a.z > b.z;
+      const int ad = centerDist(a);
+      const int bd = centerDist(b);
+      if (ad != bd) return ad > bd;
+      if (a.y != b.y) return a.y > b.y;
+      return a.x > b.x;
+    };
+    for (int i = 0; i < tileCount_; ++i) used[i] = static_cast<uint8_t>(i);
+    for (int i = 1; i < tileCount_; ++i) {
+      const uint8_t key = used[i];
+      const Slot& ks = slots_[key];
+      int j = i - 1;
+      while (j >= 0 && comesAfter(slots_[used[j]], ks)) {
+        used[j + 1] = used[j];
+        j--;
+      }
+      used[j + 1] = key;
+    }
+    std::memset(present_, 0, sizeof(present_));
+    for (int i = 0; i < activeCount; ++i) {
+      activeIdx[i] = used[i];
+      present_[activeIdx[i]] = 1;
+    }
+    for (int attempt = 0; attempt < 32 && !ok; ++attempt) {
+      ok = peelAssign(activeIdx, activeCount, pairTiles, rng, true);
+    }
+    for (int attempt = 0; attempt < 32 && !ok; ++attempt) {
+      ok = peelAssign(activeIdx, activeCount, pairTiles, rng, false);
+    }
+  }
+  if (!ok) {
+    // Last-resort fallback: place a matching pair on two currently free slots.
     uint8_t freeIdx[kMaxTiles] = {};
     int freeCount = 0;
     for (int i = 0; i < activeCount; ++i) {
