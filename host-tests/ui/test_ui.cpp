@@ -35,6 +35,7 @@
 #include "../../src/apps_local/jaipur/JaipurScreens.h"
 #include "../../src/apps_local/knucklebones/KnucklebonesScreens.h"
 #include "../../src/apps_local/link/LinkScreens.h"
+#include "../../src/apps_local/mahjong/MahjongScreens.h"
 #include "../../src/apps_local/minesweeper/MinesweeperScreens.h"
 #include "../../src/apps_local/murdle/MurdleScreens.h"
 #include "../../src/apps_local/murdle/MurdleText.h"
@@ -1683,6 +1684,85 @@ void solitaireDrawsOneRuleAndClearsIt() {
   // It was 56 typed twice in two files; the builders and the token could
   // disagree and nothing would say so.
   CHECK(solitaireui::kHeaderBand == 56);
+}
+
+void mahjongScreensClearTheChrome() {
+  const fui::DeviceContext ctx = solitaireDevice();
+  const fui::InputSnapshot noInput{};
+  mahjong::Game game;
+  game.deal(mahjong::LayoutId::Mini, 12345u);
+
+  const auto makeScreen = [&](toybox::Frame& frame, fui::ThemeTokens& tokens) {
+    tokens = toybox::themeTokens();
+    tokens.headerHeight = mahjongui::kHeaderBand;
+    return toybox::Screen(frame, tokens);
+  };
+
+  {
+    Rendered board;
+    mahjongui::Layout layout;
+    toybox::Frame frame(board.target, ctx, noInput, board.interactions);
+    fui::ThemeTokens tokens;
+    toybox::Screen screen = makeScreen(frame, tokens);
+    mahjongui::BoardModel model;
+    model.game = &game;
+    mahjongui::buildBoard(screen, model, layout);
+    CHECK(layout.count == game.tileCount());
+    CHECK(!board.interactions.overflowed());
+    CHECK(bandRectOf(board.target).height == mahjongui::kHeaderBand);
+  }
+  {
+    Rendered menu;
+    toybox::Frame frame(menu.target, ctx, noInput, menu.interactions);
+    fui::ThemeTokens tokens;
+    toybox::Screen screen = makeScreen(frame, tokens);
+    mahjongui::MenuModel model;
+    model.hasSave = true;
+    model.savedLayout = mahjong::LayoutId::Mini;
+    model.savedRemaining = 48;
+    model.savedMoves = 8;
+    model.preferredLayout = mahjong::LayoutId::Mini;
+    mahjongui::buildMenu(screen, model);
+    CHECK(menu.target.drew("MAHJONG"));
+    CHECK(!menu.interactions.overflowed());
+    CHECK(bandRectOf(menu.target).height == mahjongui::kHeaderBand);
+  }
+  {
+    Rendered settings;
+    toybox::Frame frame(settings.target, ctx, noInput, settings.interactions);
+    fui::ThemeTokens tokens;
+    toybox::Screen screen = makeScreen(frame, tokens);
+    mahjongui::SettingsModel model;
+    model.layout = mahjong::LayoutId::Mini;
+    mahjongui::buildSettings(screen, model);
+    CHECK(settings.target.drew("DONE"));
+    CHECK(!settings.interactions.overflowed());
+    CHECK(bandRectOf(settings.target).height == mahjongui::kHeaderBand);
+  }
+  {
+    Rendered rules;
+    toybox::Frame frame(rules.target, ctx, noInput, rules.interactions);
+    fui::ThemeTokens tokens;
+    toybox::Screen screen = makeScreen(frame, tokens);
+    mahjongui::buildRules(screen);
+    CHECK(rules.target.drew("DONE"));
+    CHECK(!rules.interactions.overflowed());
+    CHECK(bandRectOf(rules.target).height == mahjongui::kHeaderBand);
+  }
+  {
+    Rendered win;
+    toybox::Frame frame(win.target, ctx, noInput, win.interactions);
+    fui::ThemeTokens tokens;
+    toybox::Screen screen = makeScreen(frame, tokens);
+    mahjongui::WinModel model;
+    model.layout = mahjong::LayoutId::Mini;
+    model.moves = 32;
+    model.wins = 1;
+    model.streak = 1;
+    mahjongui::buildWin(screen, model);
+    CHECK(!win.interactions.overflowed());
+    CHECK(bandRectOf(win.target).height == mahjongui::kHeaderBand);
+  }
 }
 
 // Report box #703: "if there is a long column with open cards, the only card
@@ -19358,6 +19438,7 @@ int main() {
   testReadingStatsWithoutAClockShowsOnlyHowToSetIt();
   testReadingStatsBooksPageThroughTheYear();
   testReadingStatsTitlesFitTheirBox();
+  mahjongScreensClearTheChrome();
 
   std::printf("chrome probe: %d header renders measured, %d renders had no band\n", chromeScreensMeasured,
               chromeScreensSkipped);
