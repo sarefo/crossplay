@@ -55,16 +55,7 @@ class Game2048Activity final : public Activity {
   bool showOverModal = false;
   bool gameCounted = false;
   bool winCounted = false;
-  bool flashOnNextPaint = false;
-  bool cleanOnNextPaint = false;
   int unsaved = 0;
-
-  // Idle e-ink de-ghosting: rapid swipes stay on FAST_REFRESH with zero
-  // flashes, and one quiet HALF_REFRESH scrubs residual numerals during a
-  // natural thinking pause.
-  uint16_t dirtyMoves = 0;
-  bool heavyGhost = false;
-  unsigned long lastMoveMs = 0;
 
   // Board touch-drag gesture state (avoids horizontal SwipeDir::Left/Right).
   bool dragActive = false;
