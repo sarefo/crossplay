@@ -21,15 +21,14 @@ constexpr char kSavePath[] = "/.crosspoint/mahjong.sav";
 constexpr char kConfigPath[] = "/.crosspoint/mahjong.cfg";
 constexpr char kResultsPath[] = "/.crosspoint/mahjong.res";
 
-constexpr uint8_t kSaveVersion = 1;
-constexpr uint8_t kConfigVersion = 1;
+constexpr uint8_t kSaveVersion = 2;
+constexpr uint8_t kConfigVersion = 2;
 constexpr int kSaveEvery = 8;
-constexpr int kFlashEvery = 16;
 constexpr int kMaxResults = 2048;
 
 struct ConfigData {
   uint8_t version = kConfigVersion;
-  uint8_t layout = 0;
+  uint8_t layout = static_cast<uint8_t>(mahjong::LayoutId::Mini);
   uint8_t shadeBlocked = 1;
 };
 
@@ -63,8 +62,7 @@ void MahjongActivity::onEnter() {
   selected = -1;
   clearHint();
   recorded = false;
-  flashOnNextPaint = true;
-  paintsSinceFlash = 0;
+  flashOnNextPaint = false;
   requestUpdate();
 }
 
@@ -89,8 +87,6 @@ void MahjongActivity::newDeal() {
   unsaved = 0;
   saveGame();
   view = View::Board;
-  flashOnNextPaint = true;
-  paintsSinceFlash = 0;
   requestUpdate();
 }
 
@@ -107,7 +103,6 @@ void MahjongActivity::settleWin() {
   clearHint();
   view = View::Won;
   flashOnNextPaint = true;
-  paintsSinceFlash = 0;
 }
 
 void MahjongActivity::routeTileTap(const int tx, const int ty) {
@@ -164,7 +159,6 @@ void MahjongActivity::routeButton(const int button) {
       selected = -1;
       clearHint();
       view = View::Board;
-      flashOnNextPaint = true;
       requestUpdate();
       break;
     case ui::ButtonNew:
@@ -221,7 +215,6 @@ void MahjongActivity::routeButton(const int button) {
       if (game.reshuffle(seed)) {
         saveGame();
         unsaved = 0;
-        flashOnNextPaint = true;
         requestUpdate();
       }
       break;
@@ -322,10 +315,9 @@ void MahjongActivity::render(RenderLock&&) {
   const auto labels = mappedInput.mapLabels("Back", "", "", "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 
-  const bool doFull = flashOnNextPaint || (++paintsSinceFlash >= kFlashEvery);
-  if (doFull) paintsSinceFlash = 0;
+  // Full refresh as punctuation on win only; gameplay stays on fast refresh.
+  renderer.displayBuffer(flashOnNextPaint ? HalDisplay::FULL_REFRESH : HalDisplay::FAST_REFRESH);
   flashOnNextPaint = false;
-  renderer.displayBuffer(doFull ? HalDisplay::FULL_REFRESH : HalDisplay::FAST_REFRESH);
 }
 
 void MahjongActivity::touchSave() {

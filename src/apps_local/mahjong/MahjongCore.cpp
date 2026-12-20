@@ -304,7 +304,7 @@ int fillLayoutSlots(const LayoutId id, Slot* out, const int maxOut) {
 Game::Game() {
   std::memset(tiles_, kNoTile, sizeof(tiles_));
   std::memset(present_, 0, sizeof(present_));
-  loadLayout(LayoutId::Turtle);
+  loadLayout(LayoutId::Mini);
 }
 
 void Game::loadLayout(const LayoutId layout) {

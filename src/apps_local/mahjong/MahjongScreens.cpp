@@ -195,7 +195,7 @@ void buildMenu(toybox::Screen& screen, const MenuModel& model) {
   }
 
   fui::ButtonProps play;
-  play.label = model.hasSave ? "NEW GAME" : "PLAY";
+  play.label = model.hasSave ? "NEW" : "PLAY";
   play.action = ActionButton;
   play.value = ButtonNew;
   play.styles = model.hasSave ? toybox::rowStyles() : fui::StyleSet{};
@@ -235,9 +235,10 @@ void buildBoard(toybox::Screen& screen, const BoardModel& model, Layout& layout)
   toybox::headerBand(screen, header);
 
   // Standing header controls (knocked out of the solid black band).
+  // 108px comfortably clears MENU (102px) and UNDO (95px) in toybox_20 with no truncation.
   const int16_t btnY = 8;
   const int16_t btnH = static_cast<int16_t>(toybox::headerBandRect(screen).height - btnY * 2);
-  const int16_t btnW = 84;
+  const int16_t btnW = 108;
   const int16_t btnGap = 10;
   const int16_t menuX = static_cast<int16_t>(band.width - kSideMargin - btnW);
   const int16_t hintX = static_cast<int16_t>(menuX - btnGap - btnW);
@@ -272,19 +273,24 @@ void buildBoard(toybox::Screen& screen, const BoardModel& model, Layout& layout)
   menu.borderEdges = fui::EdgesNone;
   screen.button(menu, fui::makeRect(menuX, btnY, btnW, btnH));
 
-  // Tile & open-pair counter centered in the space between title and buttons.
-  char status[64];
-  std::snprintf(status, sizeof(status), "%d TILES - %d %s", game.remaining(), pairs, pairs == 1 ? "PAIR" : "PAIRS");
+  // Two-line tile & open-pair counter neatly stacked beside the controls.
+  char tilesBuf[32];
+  char pairsBuf[32];
+  std::snprintf(tilesBuf, sizeof(tilesBuf), "%d TILES", game.remaining());
+  std::snprintf(pairsBuf, sizeof(pairsBuf), "%d %s", pairs, pairs == 1 ? "PAIR" : "PAIRS");
   fui::TextStyle st;
   st.font = toybox::kTileFont;
   st.color = fui::Color::White;
   st.align = fui::TextAlign::Right;
-  const int16_t statusLeft = 200;
+  const int16_t statusLeft = 258;
   const int16_t statusRight = static_cast<int16_t>(undoX - 14);
-  if (statusRight > statusLeft + 80) {
-    target.text(toybox::inkCentred(fui::makeRect(statusLeft, btnY, static_cast<int16_t>(statusRight - statusLeft), btnH),
+  if (statusRight > statusLeft + 76) {
+    const int16_t statusW = static_cast<int16_t>(statusRight - statusLeft);
+    const int16_t rowH = static_cast<int16_t>(btnH / 2);
+    target.text(toybox::inkCentred(fui::makeRect(statusLeft, btnY, statusW, rowH), toybox::kTileCut), tilesBuf, st);
+    target.text(toybox::inkCentred(fui::makeRect(statusLeft, static_cast<int16_t>(btnY + rowH), statusW, rowH),
                                    toybox::kTileCut),
-                status, st);
+                pairsBuf, st);
   }
 
   // Compute tile size and centered origin from screen.body() so all 4 layouts
@@ -346,7 +352,7 @@ void buildBoard(toybox::Screen& screen, const BoardModel& model, Layout& layout)
 
   // Dead-end card when no open matching pairs remain.
   if (stuck) {
-    const int16_t cardW = 480;
+    const int16_t cardW = 540;
     const int16_t cardH = 196;
     const fui::Rect card = fui::makeRect(static_cast<int16_t>(body.x + (body.width - cardW) / 2),
                                          static_cast<int16_t>(body.y + (body.height - cardH) / 2), cardW, cardH);
@@ -370,16 +376,18 @@ void buildBoard(toybox::Screen& screen, const BoardModel& model, Layout& layout)
                 "RESHUFFLE REMAINING TILES OR UNDO", note);
 
     const int16_t by = static_cast<int16_t>(card.bottom() - toybox::kPillHeight - 18);
-    const int16_t bw = 136;
+    const int16_t shufW = 164;
+    const int16_t undoW = 124;
+    const int16_t freshW = 196;
     const int16_t bgap = 12;
-    const int16_t startX = static_cast<int16_t>(card.x + (cardW - (bw * 3 + bgap * 2)) / 2);
+    const int16_t startX = static_cast<int16_t>(card.x + (cardW - (shufW + undoW + freshW + bgap * 2)) / 2);
 
     fui::ButtonProps shuf;
     shuf.label = "SHUFFLE";
     shuf.action = ActionButton;
     shuf.value = ButtonShuffle;
     shuf.borderEdges = fui::EdgesNone;
-    screen.button(shuf, fui::makeRect(startX, by, bw, toybox::kPillHeight));
+    screen.button(shuf, fui::makeRect(startX, by, shufW, toybox::kPillHeight));
 
     fui::ButtonProps undoBtn;
     undoBtn.label = "UNDO";
@@ -387,15 +395,15 @@ void buildBoard(toybox::Screen& screen, const BoardModel& model, Layout& layout)
     undoBtn.value = ButtonUndo;
     undoBtn.enabled = game.canUndo();
     undoBtn.styles = toybox::rowStyles();
-    screen.button(undoBtn, fui::makeRect(static_cast<int16_t>(startX + bw + bgap), by, bw, toybox::kPillHeight));
+    screen.button(undoBtn, fui::makeRect(static_cast<int16_t>(startX + shufW + bgap), by, undoW, toybox::kPillHeight));
 
     fui::ButtonProps freshBtn;
     freshBtn.label = "NEW GAME";
     freshBtn.action = ActionButton;
     freshBtn.value = ButtonNew;
     freshBtn.styles = toybox::rowStyles();
-    screen.button(freshBtn,
-                  fui::makeRect(static_cast<int16_t>(startX + (bw + bgap) * 2), by, bw, toybox::kPillHeight));
+    screen.button(freshBtn, fui::makeRect(static_cast<int16_t>(startX + shufW + undoW + bgap * 2), by, freshW,
+                                          toybox::kPillHeight));
   }
 }
 
