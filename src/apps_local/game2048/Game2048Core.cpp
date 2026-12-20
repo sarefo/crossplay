@@ -207,7 +207,7 @@ bool Game::hasActiveBoard() const {
 }
 
 void Game::save(Save& out) const {
-  std::memset(&out, 0, sizeof(out));
+  out = Save{};
   std::memcpy(out.cells, cells_, sizeof(cells_));
   out.score = score_;
   out.bestScore = bestScore_;
@@ -220,7 +220,7 @@ void Game::save(Save& out) const {
   out.undoHead = undoHead_;
   out.mergedMask = mergedMask_;
   out.lastGain = lastGain_;
-  std::memcpy(out.undoRing, undoRing_, sizeof(undoRing_));
+  for (int i = 0; i < kUndoDepth; ++i) out.undoRing[i] = undoRing_[i];
 }
 
 bool Game::restore(const Save& in) {
@@ -250,7 +250,7 @@ bool Game::restore(const Save& in) {
   undoHead_ = in.undoHead;
   mergedMask_ = in.mergedMask;
   lastGain_ = in.lastGain;
-  std::memcpy(undoRing_, in.undoRing, sizeof(undoRing_));
+  for (int i = 0; i < kUndoDepth; ++i) undoRing_[i] = in.undoRing[i];
   return true;
 }
 

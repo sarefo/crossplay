@@ -75,8 +75,7 @@ class Game {
   void continueEndless() { endless_ = true; }
 
   // Direct board setup for host unit tests.
-  void loadGridForTest(const uint8_t grid[kCellCount], uint32_t seed = 1u, uint32_t score = 0,
-                       uint32_t bestScore = 0);
+  void loadGridForTest(const uint8_t grid[kCellCount], uint32_t seed = 1u, uint32_t score = 0, uint32_t bestScore = 0);
 
   uint8_t cell(const int idx) const { return (idx >= 0 && idx < kCellCount) ? cells_[idx] : 0; }
   uint8_t cell(const int row, const int col) const { return cell(row * kGridSize + col); }

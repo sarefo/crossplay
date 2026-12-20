@@ -84,10 +84,12 @@ void drawEmptyWell(fui::DrawTarget& target, const fui::Rect& cell, const int16_t
 void drawCornerDots(fui::DrawTarget& target, const fui::Rect& r, const int16_t inset, const int16_t sz,
                     const fui::Paint& paint) {
   target.fill(fui::makeRect(static_cast<int16_t>(r.x + inset), static_cast<int16_t>(r.y + inset), sz, sz), paint);
-  target.fill(fui::makeRect(static_cast<int16_t>(r.x + r.width - inset - sz), static_cast<int16_t>(r.y + inset), sz, sz),
-              paint);
-  target.fill(fui::makeRect(static_cast<int16_t>(r.x + inset), static_cast<int16_t>(r.y + r.height - inset - sz), sz, sz),
-              paint);
+  target.fill(
+      fui::makeRect(static_cast<int16_t>(r.x + r.width - inset - sz), static_cast<int16_t>(r.y + inset), sz, sz),
+      paint);
+  target.fill(
+      fui::makeRect(static_cast<int16_t>(r.x + inset), static_cast<int16_t>(r.y + r.height - inset - sz), sz, sz),
+      paint);
   target.fill(fui::makeRect(static_cast<int16_t>(r.x + r.width - inset - sz),
                             static_cast<int16_t>(r.y + r.height - inset - sz), sz, sz),
               paint);
@@ -123,9 +125,9 @@ void drawTile(fui::DrawTarget& target, const fui::Rect& cell, const uint8_t exp,
     target.stroke(cell, black, bw, 5);
     if (exp == 3 || exp == 5) {
       // 8 & 32: crisp inner hairline distinguishes them from 4 & 16 at a glance.
-      const fui::Rect inner = fui::makeRect(static_cast<int16_t>(cell.x + 5), static_cast<int16_t>(cell.y + 5),
-                                            static_cast<int16_t>(cell.width - 10),
-                                            static_cast<int16_t>(cell.height - 10));
+      const fui::Rect inner =
+          fui::makeRect(static_cast<int16_t>(cell.x + 5), static_cast<int16_t>(cell.y + 5),
+                        static_cast<int16_t>(cell.width - 10), static_cast<int16_t>(cell.height - 10));
       target.stroke(inner, black, 1, 3);
     } else if (exp == 6) {
       // 64: bold 4px border + subtle inner corner pips.
@@ -140,28 +142,28 @@ void drawTile(fui::DrawTarget& target, const fui::Rect& cell, const uint8_t exp,
     target.fill(cell, black, 5);
     if (exp == 8) {
       // 256: crisp 1px white inner frame.
-      const fui::Rect inner = fui::makeRect(static_cast<int16_t>(cell.x + 4), static_cast<int16_t>(cell.y + 4),
-                                            static_cast<int16_t>(cell.width - 8),
-                                            static_cast<int16_t>(cell.height - 8));
+      const fui::Rect inner =
+          fui::makeRect(static_cast<int16_t>(cell.x + 4), static_cast<int16_t>(cell.y + 4),
+                        static_cast<int16_t>(cell.width - 8), static_cast<int16_t>(cell.height - 8));
       target.stroke(inner, white, 1, 3);
     } else if (exp == 9) {
       // 512: 2px white inner frame.
-      const fui::Rect inner = fui::makeRect(static_cast<int16_t>(cell.x + 4), static_cast<int16_t>(cell.y + 4),
-                                            static_cast<int16_t>(cell.width - 8),
-                                            static_cast<int16_t>(cell.height - 8));
+      const fui::Rect inner =
+          fui::makeRect(static_cast<int16_t>(cell.x + 4), static_cast<int16_t>(cell.y + 4),
+                        static_cast<int16_t>(cell.width - 8), static_cast<int16_t>(cell.height - 8));
       target.stroke(inner, white, 2, 3);
     } else if (exp == 10) {
       // 1024: 2px white inner frame + corner pips.
-      const fui::Rect inner = fui::makeRect(static_cast<int16_t>(cell.x + 4), static_cast<int16_t>(cell.y + 4),
-                                            static_cast<int16_t>(cell.width - 8),
-                                            static_cast<int16_t>(cell.height - 8));
+      const fui::Rect inner =
+          fui::makeRect(static_cast<int16_t>(cell.x + 4), static_cast<int16_t>(cell.y + 4),
+                        static_cast<int16_t>(cell.width - 8), static_cast<int16_t>(cell.height - 8));
       target.stroke(inner, white, 2, 3);
       drawCornerDots(target, cell, 9, 3, white);
     } else if (exp >= kWinExp) {
       // 2048+: trophy tier with bold 3px white frame + corner studs.
-      const fui::Rect inner = fui::makeRect(static_cast<int16_t>(cell.x + 4), static_cast<int16_t>(cell.y + 4),
-                                            static_cast<int16_t>(cell.width - 8),
-                                            static_cast<int16_t>(cell.height - 8));
+      const fui::Rect inner =
+          fui::makeRect(static_cast<int16_t>(cell.x + 4), static_cast<int16_t>(cell.y + 4),
+                        static_cast<int16_t>(cell.width - 8), static_cast<int16_t>(cell.height - 8));
       target.stroke(inner, white, 3, 3);
       drawCornerDots(target, cell, 10, 4, white);
     }
@@ -212,9 +214,8 @@ void drawMetricCard(fui::DrawTarget& target, const fui::Rect& box, const char* l
   lbl.font = toybox::kTileFont;
   lbl.align = fui::TextAlign::Left;
   lbl.color = fg;
-  const fui::Rect topRow =
-      fui::makeRect(static_cast<int16_t>(box.x + 10), static_cast<int16_t>(box.y + 4),
-                    static_cast<int16_t>(box.width - 20), 20);
+  const fui::Rect topRow = fui::makeRect(static_cast<int16_t>(box.x + 10), static_cast<int16_t>(box.y + 4),
+                                         static_cast<int16_t>(box.width - 20), 20);
   target.text(toybox::inkCentred(topRow, toybox::kTileCut), label, lbl);
 
   if (badge != nullptr && badge[0] != '\0') {
@@ -229,9 +230,8 @@ void drawMetricCard(fui::DrawTarget& target, const fui::Rect& box, const char* l
   num.font = toybox::kUiFont;
   num.align = fui::TextAlign::Left;
   num.color = fg;
-  const fui::Rect valRow =
-      fui::makeRect(static_cast<int16_t>(box.x + 10), static_cast<int16_t>(box.y + 24),
-                    static_cast<int16_t>(box.width - 20), static_cast<int16_t>(box.height - 28));
+  const fui::Rect valRow = fui::makeRect(static_cast<int16_t>(box.x + 10), static_cast<int16_t>(box.y + 24),
+                                         static_cast<int16_t>(box.width - 20), static_cast<int16_t>(box.height - 28));
   target.text(toybox::inkCentred(valRow, toybox::kUiCut), valBuf, num);
 }
 
@@ -295,8 +295,7 @@ void drawModalCard(toybox::Screen& screen, const fui::Rect& area, const char* ti
     } else {
       b2.borderEdges = fui::EdgesNone;
     }
-    screen.button(b2,
-                  fui::makeRect(static_cast<int16_t>(cardX + pad + btnW + gap), btnY, btnW, toybox::kPillHeight));
+    screen.button(b2, fui::makeRect(static_cast<int16_t>(cardX + pad + btnW + gap), btnY, btnW, toybox::kPillHeight));
   } else {
     const int16_t btnW = static_cast<int16_t>(cardW - pad * 2);
     fui::ButtonProps b;
@@ -316,10 +315,10 @@ void drawMiniPreview(fui::DrawTarget& target, const fui::Rect& box, const Game* 
   target.stroke(box, black, 3, 8);
 
   static constexpr uint8_t kSampleCells[kCellCount] = {
-      1, 2, 3, 4,  // 2, 4, 8, 16
-      2, 5, 6, 3,  // 4, 32, 64, 8
-      1, 7, 8, 5,  // 2, 128, 256, 32
-      0, 9, 10, 11 // ., 512, 1024, 2048
+      1, 2, 3,  4,  // 2, 4, 8, 16
+      2, 5, 6,  3,  // 4, 32, 64, 8
+      1, 7, 8,  5,  // 2, 128, 256, 32
+      0, 9, 10, 11  // ., 512, 1024, 2048
   };
 
   const int16_t pad = 10;
@@ -476,10 +475,10 @@ void buildBoard(toybox::Screen& screen, const BoardModel& model, BoardLayout& la
   fui::TextStyle hint;
   hint.font = toybox::kTileFont;
   hint.align = fui::TextAlign::Center;
-  target.text(toybox::inkCentred(
-                  fui::makeRect(kSideMargin, hintY, static_cast<int16_t>(band.width - kSideMargin * 2), 20),
-                  toybox::kTileCut),
-              "SWIPE OR TAP ANY SIDE", hint);
+  target.text(
+      toybox::inkCentred(fui::makeRect(kSideMargin, hintY, static_cast<int16_t>(band.width - kSideMargin * 2), 20),
+                         toybox::kTileCut),
+      "SWIPE OR TAP ANY SIDE", hint);
 
   // Modal overlays (drawn over the board so the final position remains visible).
   if (model.showWinModal) {
@@ -523,17 +522,17 @@ void buildMenu(toybox::Screen& screen, const MenuModel& model) {
 
   char subLine[80];
   if (model.hasResume && model.game != nullptr) {
-    std::snprintf(subLine, sizeof(subLine), "SCORE %lu - TOP TILE %lu",
-                  static_cast<unsigned long>(model.game->score()), static_cast<unsigned long>(model.game->maxTile()));
+    std::snprintf(subLine, sizeof(subLine), "SCORE %lu - TOP TILE %lu", static_cast<unsigned long>(model.game->score()),
+                  static_cast<unsigned long>(model.game->maxTile()));
   } else {
     std::snprintf(subLine, sizeof(subLine), "MERGE MATCHING TILES TO 2048");
   }
   fui::TextStyle sub;
   sub.font = toybox::kUiFont;
   sub.align = fui::TextAlign::Center;
-  target.text(toybox::inkCentred(fui::makeRect(kSideMargin, static_cast<int16_t>(top + 54), usable, 30),
-                                 toybox::kUiCut),
-              subLine, sub);
+  target.text(
+      toybox::inkCentred(fui::makeRect(kSideMargin, static_cast<int16_t>(top + 54), usable, 30), toybox::kUiCut),
+      subLine, sub);
 
   // Bottom action row.
   const int16_t rowY = static_cast<int16_t>(band.height - kBottomMargin - toybox::kPillHeight);
@@ -588,17 +587,16 @@ void buildMenu(toybox::Screen& screen, const MenuModel& model) {
     fresh.action = ActionButton;
     fresh.value = ButtonNew;
     fresh.styles = toybox::rowStyles();
-    screen.button(fresh, fui::makeRect(static_cast<int16_t>(kSideMargin + resumeW + gap), rowY, remW,
-                                       toybox::kPillHeight));
+    screen.button(fresh,
+                  fui::makeRect(static_cast<int16_t>(kSideMargin + resumeW + gap), rowY, remW, toybox::kPillHeight));
 
     fui::ButtonProps rules;
     rules.label = "RULES";
     rules.action = ActionButton;
     rules.value = ButtonRules;
     rules.styles = toybox::rowStyles();
-    screen.button(rules,
-                  fui::makeRect(static_cast<int16_t>(kSideMargin + resumeW + gap + remW + gap), rowY,
-                                static_cast<int16_t>(usable - resumeW - remW - gap * 2), toybox::kPillHeight));
+    screen.button(rules, fui::makeRect(static_cast<int16_t>(kSideMargin + resumeW + gap + remW + gap), rowY,
+                                       static_cast<int16_t>(usable - resumeW - remW - gap * 2), toybox::kPillHeight));
   } else {
     const int16_t btnW = static_cast<int16_t>((usable - gap) / 2);
     fui::ButtonProps play;
@@ -613,9 +611,8 @@ void buildMenu(toybox::Screen& screen, const MenuModel& model) {
     rules.action = ActionButton;
     rules.value = ButtonRules;
     rules.styles = toybox::rowStyles();
-    screen.button(rules,
-                  fui::makeRect(static_cast<int16_t>(kSideMargin + btnW + gap), rowY,
-                                static_cast<int16_t>(usable - btnW - gap), toybox::kPillHeight));
+    screen.button(rules, fui::makeRect(static_cast<int16_t>(kSideMargin + btnW + gap), rowY,
+                                       static_cast<int16_t>(usable - btnW - gap), toybox::kPillHeight));
   }
 }
 
@@ -641,21 +638,10 @@ void buildRules(toybox::Screen& screen) {
   y = static_cast<int16_t>(y + 56);
 
   static const char* kLines[] = {
-      "1. SWIPE ANYWHERE ON THE BOARD",
-      "   OR TAP ANY OF THE FOUR SIDES",
-      "   TO SLIDE ALL TILES THAT WAY.",
-      "",
-      "2. MATCHING TILES THAT COLLIDE",
-      "   MERGE INTO ONE DOUBLE TILE.",
-      "   EACH TILE MERGES ONCE PER MOVE.",
-      "",
-      "3. A NEW 2 OR 4 APPEARS AFTER",
-      "   EVERY MOVE, MARKED BY A CORNER",
-      "   DOT. MERGED TILES SHOW A RING.",
-      "",
-      "4. REACH THE 2048 TILE TO WIN,",
-      "   THEN KEEP GOING FOR A HIGHER",
-      "   SCORE. UP TO 20 UNDOS SAVED.",
+      "1. SWIPE ANYWHERE ON THE BOARD", "   OR TAP ANY OF THE FOUR SIDES",   "   TO SLIDE ALL TILES THAT WAY.",    "",
+      "2. MATCHING TILES THAT COLLIDE", "   MERGE INTO ONE DOUBLE TILE.",    "   EACH TILE MERGES ONCE PER MOVE.", "",
+      "3. A NEW 2 OR 4 APPEARS AFTER",  "   EVERY MOVE, MARKED BY A CORNER", "   DOT. MERGED TILES SHOW A RING.",  "",
+      "4. REACH THE 2048 TILE TO WIN,", "   THEN KEEP GOING FOR A HIGHER",   "   SCORE. UP TO 20 UNDOS SAVED.",
   };
 
   fui::TextStyle body;

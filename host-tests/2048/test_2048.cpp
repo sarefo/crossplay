@@ -33,10 +33,7 @@ void testStartNew() {
 void testSingleMergePerTile() {
   // Row 0: [2, 2, 2, 2] -> slide Left -> [4, 4, 0, 0] (+8 points), NOT [8, 0, 0, 0].
   uint8_t grid[kCellCount] = {
-      1, 1, 1, 1,
-      0, 0, 0, 0,
-      0, 0, 0, 0,
-      0, 0, 0, 0,
+      1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
   };
   Game g;
   g.loadGridForTest(grid, 7u);
@@ -57,10 +54,7 @@ void testSingleMergePerTile() {
 void testNoChainMerge() {
   // Row 0: [2, 2, 4, 0] -> slide Left -> [4, 4, 0, 0] (+4 points).
   uint8_t grid[kCellCount] = {
-      1, 1, 2, 0,
-      0, 0, 0, 0,
-      0, 0, 0, 0,
-      0, 0, 0, 0,
+      1, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
   };
   Game g;
   g.loadGridForTest(grid, 11u);
@@ -76,10 +70,7 @@ void testNoChainMerge() {
 void testRightAndDownDirections() {
   // Slide Right on [2, 0, 2, 4] -> [0, 0, 4, 4] (+4).
   uint8_t grid[kCellCount] = {
-      1, 0, 1, 2,
-      3, 0, 0, 0,
-      3, 0, 0, 0,
-      0, 0, 0, 0,
+      1, 0, 1, 2, 3, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0,
   };
   Game g;
   g.loadGridForTest(grid, 19u);
@@ -91,10 +82,7 @@ void testRightAndDownDirections() {
 
   // Now slide Down: the two 8s in col 3 (rows 1 and 2) merge to 16 at (3, 3).
   uint8_t grid2[kCellCount] = {
-      0, 0, 0, 0,
-      0, 0, 0, 3,
-      0, 0, 0, 3,
-      0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 3, 0, 0, 0, 0,
   };
   g.loadGridForTest(grid2, 23u);
   const MoveOutcome d = g.move(Dir::Down);
@@ -106,10 +94,7 @@ void testRightAndDownDirections() {
 
 void testNoOpMoveDoesNotSpawnOrPushUndo() {
   uint8_t grid[kCellCount] = {
-      1, 2, 0, 0,
-      0, 0, 0, 0,
-      0, 0, 0, 0,
-      0, 0, 0, 0,
+      1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
   };
   Game g;
   g.loadGridForTest(grid, 5u);
@@ -127,9 +112,7 @@ void testNoOpMoveDoesNotSpawnOrPushUndo() {
 void testWinMilestoneAndEndless() {
   uint8_t grid[kCellCount] = {
       10, 10, 0, 0,  // 1024 + 1024 -> 2048
-      0,  0,  0, 0,
-      0,  0,  0, 0,
-      0,  0,  0, 0,
+      0,  0,  0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
   };
   Game g;
   g.loadGridForTest(grid, 99u);
@@ -155,10 +138,7 @@ void testWinMilestoneAndEndless() {
 void testGameOverDetection() {
   // Full checkerboard of distinct neighbors -> no legal moves.
   uint8_t grid[kCellCount] = {
-      1, 2, 3, 4,
-      2, 3, 4, 5,
-      3, 4, 5, 6,
-      4, 5, 6, 7,
+      1, 2, 3, 4, 2, 3, 4, 5, 3, 4, 5, 6, 4, 5, 6, 7,
   };
   Game g;
   g.loadGridForTest(grid, 3u);
