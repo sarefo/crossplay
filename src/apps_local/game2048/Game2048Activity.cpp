@@ -26,6 +26,10 @@ constexpr uint8_t kSaveVersion = 1;
 constexpr uint8_t kStatsVersion = 1;
 constexpr int kSaveEvery = 6;
 constexpr int kSwipeMinPx = 32;
+constexpr uint16_t kIdleCleanMinMoves = 4;
+constexpr unsigned long kIdleCleanMs = 1500;
+constexpr unsigned long kHeavyCleanMs = 1200;
+constexpr uint8_t kInvertedExpThreshold = 7;  // 128+ solid black tiles
 
 }  // namespace
 
@@ -59,6 +63,10 @@ void Game2048Activity::onEnter() {
     dragActive = false;
     unsaved = 0;
     flashOnNextPaint = false;
+    cleanOnNextPaint = true;
+    dirtyMoves = 0;
+    heavyGhost = false;
+    lastMoveMs = 0;
     requestUpdate();
   }
 }
@@ -82,6 +90,10 @@ void Game2048Activity::startFreshGame(const bool countAbandoned) {
   winCounted = false;
   dragActive = false;
   unsaved = 0;
+  dirtyMoves = 0;
+  heavyGhost = false;
+  lastMoveMs = 0;
+  cleanOnNextPaint = true;
   saveGame();
   view = View::Board;
   requestUpdate();
@@ -103,8 +115,25 @@ void Game2048Activity::syncStatsFromGame() {
 
 void Game2048Activity::applyMove(const game2048::Dir dir) {
   if (view != View::Board || showWinModal || showOverModal) return;
+
+  // Track whether any solid-black (128+) tile sits in a different slot after
+  // this slide so idle de-ghosting scrubs heavy black->white residue sooner.
+  uint16_t darkBefore = 0;
+  for (int i = 0; i < game2048::kCellCount; ++i) {
+    if (game.cell(i) >= kInvertedExpThreshold) darkBefore |= static_cast<uint16_t>(1u << i);
+  }
+
   const game2048::MoveOutcome out = game.move(dir);
   if (!out.moved) return;
+
+  uint16_t darkAfter = 0;
+  for (int i = 0; i < game2048::kCellCount; ++i) {
+    if (game.cell(i) >= kInvertedExpThreshold) darkAfter |= static_cast<uint16_t>(1u << i);
+  }
+  if ((darkBefore & ~darkAfter) != 0u) heavyGhost = true;
+
+  if (dirtyMoves < 65535u) dirtyMoves++;
+  lastMoveMs = millis();
 
   syncStatsFromGame();
 
@@ -125,6 +154,7 @@ void Game2048Activity::applyMove(const game2048::Dir dir) {
       saveStats();
     }
     showOverModal = true;
+    cleanOnNextPaint = true;
     saveGame();
     unsaved = 0;
   } else {
@@ -137,6 +167,7 @@ void Game2048Activity::routeButton(const int button) {
   switch (button) {
     case ui::ButtonResume:
       dragActive = false;
+      cleanOnNextPaint = true;
       view = View::Board;
       requestUpdate();
       break;
@@ -170,6 +201,8 @@ void Game2048Activity::routeButton(const int button) {
       if (game.undo()) {
         showWinModal = false;
         showOverModal = game.over();
+        if (dirtyMoves < 65535u) dirtyMoves++;
+        lastMoveMs = millis();
         touchSave();
         requestUpdate();
       }
@@ -189,7 +222,8 @@ void Game2048Activity::loop() {
     int tx = 0;
     int ty = 0;
     if (!dragActive) {
-      if (mappedInput.wasScreenTouchPressed(tx, ty) && layout.inBoard(tx, ty)) {
+      // Leave the left bezel strip free for the system left-edge Back gesture.
+      if (mappedInput.wasScreenTouchPressed(tx, ty) && layout.inPlayArea(tx, ty) && tx >= layout.boardRect.x) {
         dragActive = true;
         dragStartX = tx;
         dragStartY = ty;
@@ -265,16 +299,35 @@ void Game2048Activity::loop() {
     input.touchX = static_cast<int16_t>(tapX);
     input.touchY = static_cast<int16_t>(tapY);
   }
-  if (!input.touchReleased || !interactionsReady) return;
+  if (!input.touchReleased || !interactionsReady) {
+    // Quiet idle de-ghosting: once the player pauses briefly after several moves
+    // (or after a solid-black 128+ tile vacated a square), run a single
+    // HALF_REFRESH charge scrub so old numerals vanish without interrupting swipes.
+    if (view == View::Board && !dragActive && !showWinModal && !showOverModal && dirtyMoves > 0 && lastMoveMs != 0) {
+      const unsigned long idleMs = millis() - lastMoveMs;
+      const bool due = (heavyGhost && idleMs >= kHeavyCleanMs) ||
+                       (dirtyMoves >= kIdleCleanMinMoves && idleMs >= kIdleCleanMs);
+      if (due) {
+        cleanOnNextPaint = true;
+        dirtyMoves = 0;
+        heavyGhost = false;
+        lastMoveMs = 0;
+        requestUpdate();
+      }
+    }
+    return;
+  }
 
   const fui::ActionEvent action = interactions.route(input);
   if (action.action == ui::ActionButton) {
     routeButton(action.value);
     return;
   }
-  if (action.action == ui::ActionMove && view == View::Board && surfaceRevealed()) {
-    if (action.value >= 0 && action.value <= 3) {
-      applyMove(static_cast<game2048::Dir>(action.value));
+
+  if (view == View::Board && !showWinModal && !showOverModal && surfaceRevealed()) {
+    game2048::Dir dir = game2048::Dir::Left;
+    if (layout.tapDirection(tapX, tapY, dir)) {
+      applyMove(dir);
     }
   }
 }
@@ -313,9 +366,22 @@ void Game2048Activity::render(RenderLock&&) {
   const auto labels = mappedInput.mapLabels("Back", "", "", "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 
-  // Full refresh as punctuation when hitting 2048; all moves stay on fast refresh.
-  renderer.displayBuffer(flashOnNextPaint ? HalDisplay::FULL_REFRESH : HalDisplay::FAST_REFRESH);
+  // Full refresh on 2048 win, quiet HALF_REFRESH charge-scrub on idle/fresh board,
+  // and snappy FAST_REFRESH during active swipes.
+  HalDisplay::RefreshMode mode = HalDisplay::FAST_REFRESH;
+  if (flashOnNextPaint) {
+    mode = HalDisplay::FULL_REFRESH;
+  } else if (cleanOnNextPaint) {
+    mode = HalDisplay::HALF_REFRESH;
+  }
+  renderer.displayBuffer(mode);
+  if (mode != HalDisplay::FAST_REFRESH) {
+    dirtyMoves = 0;
+    heavyGhost = false;
+    lastMoveMs = 0;
+  }
   flashOnNextPaint = false;
+  cleanOnNextPaint = false;
 }
 
 void Game2048Activity::touchSave() {
