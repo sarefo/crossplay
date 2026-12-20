@@ -393,15 +393,15 @@ void buildBoard(toybox::Screen& screen, const BoardModel& model, BoardLayout& la
   undoBtn.value = ButtonUndo;
   undoBtn.enabled = game.canUndo() && !modalOpen;
   undoBtn.styles = (game.canUndo() && !modalOpen) ? headerFilledStyles() : headerOutlinedStyles();
-  undoBtn.borderEdges = (game.canUndo() && !modalOpen) ? fui::EdgesNone : fui::EdgesAll;
+  undoBtn.borderEdges = fui::EdgesNone;
   screen.button(undoBtn, fui::makeRect(undoX, btnY, btnW, btnH));
 
   fui::ButtonProps menuBtn;
   menuBtn.label = "MENU";
   menuBtn.action = ActionButton;
   menuBtn.value = ButtonMenu;
-  menuBtn.styles = headerOutlinedStyles();
-  menuBtn.borderEdges = fui::EdgesAll;
+  menuBtn.styles = headerFilledStyles();
+  menuBtn.borderEdges = fui::EdgesNone;
   screen.button(menuBtn, fui::makeRect(menuX, btnY, btnW, btnH));
 
   // Layout arithmetic below the chrome band.
