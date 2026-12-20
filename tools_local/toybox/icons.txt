@@ -497,3 +497,6 @@ traintracks = train-track
 # paintbrush blobs at small size and pen-tool carries fine interior detail.
 # Spliced into ToyboxIcons.h by hand (see the warning at the top of this file).
 sketchpad = pencil
+# MAHJONG: three stacked isometric layers, the game's own silhouette. Spliced
+# into ToyboxIcons.h by hand (see the warning at the top of this file).
+mahjong = layers

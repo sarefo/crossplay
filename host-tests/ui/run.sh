@@ -87,6 +87,9 @@ mkdir -p "$BUILD_DIR"
   ../../src/apps_local/jaipur/JaipurScreens.cpp \
   ../../src/apps_local/solitaire/SolitaireCore.cpp \
   ../../src/apps_local/solitaire/SolitaireScreens.cpp \
+  ../../src/apps_local/mahjong/MahjongCore.cpp \
+  ../../src/apps_local/mahjong/MahjongTiles.cpp \
+  ../../src/apps_local/mahjong/MahjongScreens.cpp \
   ../../src/apps_local/cards/CardArt.cpp \
   ../../src/apps_local/hearts/HeartsCore.cpp \
   ../../src/apps_local/hearts/HeartsBrain.cpp \
