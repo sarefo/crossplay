@@ -37,6 +37,7 @@
 #include "player/PlayerActivity.h"
 #include "pomodoro/PomodoroActivity.h"
 #include "readingstats/ReadingStatsActivity.h"
+#include "recorder/RecorderActivity.h"
 #include "rss/RssActivity.h"
 #include "seasalt/SeaSaltActivity.h"
 #include "sign/SignActivity.h"
@@ -116,6 +117,7 @@ constexpr shelf::Item kApps[] = {
     {"POMODORO", &icon_pomodoro_32, &PomodoroActivity::create},
     {"SIGN", &icon_sign_32, &SignActivity::create},
     {"SKETCHPAD", &icon_sketchpad_32, &SketchActivity::create},
+    {"RECORDER", &icon_recorder_32, &RecorderActivity::create},
 };
 
 // The two rows Home grows, in reading order. Titles are Title Case because
