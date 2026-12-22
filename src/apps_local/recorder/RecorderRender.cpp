@@ -24,11 +24,44 @@ void blitGlyph(GfxRenderer& r, const glyphs::Glyph& g, const int refX, const int
 }
 
 // Draws a crisp circular hole of diameter `d` centered at (cx, cy).
-// state: Open = outline, Closed = filled (or checkerboard gray if thumb), Half = top-left half filled.
-void drawHole(GfxRenderer& r, const int cx, const int cy, const int d, const HoleState state, const bool isThumb) {
+// state: Open = hollow ring, Half = left half solid black / right half pure white
+// (matching Recorder CSS linear-gradient(to right, #000 50%, transparent 50%)),
+// Closed = solid filled disc. Thumb uses the exact same high-contrast ink (no dithering)
+// so Open / Half / Closed stay unmistakably distinct on 1-bit e-ink.
+void drawHole(GfxRenderer& r, const int cx, const int cy, const int d, const HoleState state) {
+  if (d == 8) {
+    static constexpr const char* kOpen8[8] = {
+        "..####..", ".#....#.", "#......#", "#......#", "#......#", "#......#", ".#....#.", "..####..",
+    };
+    static constexpr const char* kHalf8[8] = {
+        "..####..", ".###..#.", "####...#", "####...#", "####...#", "####...#", ".###..#.", "..####..",
+    };
+    static constexpr const char* kClosed8[8] = {
+        "..####..", ".######.", "########", "########", "########", "########", ".######.", "..####..",
+    };
+    const char* const* bmp = (state == HoleState::Open) ? kOpen8 : (state == HoleState::Half ? kHalf8 : kClosed8);
+    const int x0 = cx - 4;
+    const int y0 = cy - 4;
+    for (int row = 0; row < 8; ++row) {
+      for (int col = 0; col < 8; ++col) {
+        if (bmp[row][col] == '#') {
+          r.drawPixel(x0 + col, y0 + row, true);
+        } else if (col > 0 && col < 7 && row > 0 && row < 7) {
+          // Clear interior pixels cleanly so open/half holes never pick up background artifacts.
+          const int dx = col * 2 - 7;
+          const int dy = row * 2 - 7;
+          if (dx * dx + dy * dy < 49) {
+            r.drawPixel(x0 + col, y0 + row, false);
+          }
+        }
+      }
+    }
+    return;
+  }
+
   const float rad = (static_cast<float>(d) - 0.5f) * 0.5f;
   const float r2 = rad * rad;
-  const float innerR = std::max(0.0f, rad - 1.15f);
+  const float innerR = std::max(0.0f, rad - 1.2f);
   const float innerR2 = innerR * innerR;
   const int half = d / 2 + 1;
 
@@ -49,17 +82,10 @@ void drawHole(GfxRenderer& r, const int cx, const int cy, const int d, const Hol
       if (state == HoleState::Open) {
         r.drawPixel(px, py, false);
       } else if (state == HoleState::Closed) {
-        const bool ink = isThumb ? (((px + py) & 1) == 0) : true;
-        r.drawPixel(px, py, ink);
+        r.drawPixel(px, py, true);
       } else {
-        // Half-closed: diagonal 45-deg split (top-left shaded, bottom-right open), matching Recorder CSS gradient.
-        const bool inFilledHalf = (dx + dy <= 0);
-        if (!inFilledHalf) {
-          r.drawPixel(px, py, false);
-        } else {
-          const bool ink = isThumb ? (((px + py) & 1) == 0) : true;
-          r.drawPixel(px, py, ink);
-        }
+        // Vertical 50/50 split: left half solid black, right half pure white.
+        r.drawPixel(px, py, dx <= 0);
       }
     }
   }
@@ -346,13 +372,13 @@ void drawReferenceRow(GfxRenderer& r, const Tune& tune, const ScoreLayout& layou
     char label[8];
     formatPitchName(midi, label, sizeof(label), preferFlats);
     const int tw = r.getTextWidth(toybox::kTileFontId, label);
-    // Label cap ink sits cleanly in [topY+2, topY+15]; diagram sits below in [topY+21, topY+51].
+    // Label cap ink sits cleanly in [topY+2, topY+15]; 8px-hole diagram (35px) sits below in [topY+20, topY+55].
     drawTextBaseline(r, toybox::kTileFontId, cx - tw / 2, topY + 15, label, true);
 
     Fingering f{};
     if (lookupFingering(opts.system, midi, f)) {
       const bool isDiff = opts.diffHints && opts.system != FingeringSystem::DiziD && differsBaroqueGerman(midi);
-      drawFingeringDiagram(r, cx, topY + h - 5, f, 5, false, isDiff);
+      drawFingeringDiagram(r, cx, topY + h - 5, f, 8, false, isDiff);
     }
   }
 }
@@ -365,8 +391,8 @@ void drawSelectedNoteCard(GfxRenderer& r, const Tune& tune, const ScoreLayout& l
 
   Fingering f{};
   const bool hasFingering = lookupFingering(state.options.system, hit.midiPitch, f);
-  const int cardW = 122;
-  const int cardH = 120;
+  const int cardW = 126;
+  const int cardH = 128;
   // Place in bottom-right corner unless the tapped note itself is in the bottom-right quadrant.
   const bool placeLeft = (hit.cx > contentX + contentW - cardW - 24 && hit.cy > contentY + contentH - cardH - 24);
   const int cardX = placeLeft ? (contentX + 10) : (contentX + contentW - cardW - 10);
@@ -389,7 +415,7 @@ void drawSelectedNoteCard(GfxRenderer& r, const Tune& tune, const ScoreLayout& l
   toybox::drawCapsCentered(r, toybox::kTileFontId, cardX + (cardW - hw) / 2, cardY + 4, 20, headerBuf, true);
 
   if (hasFingering) {
-    drawFingeringDiagram(r, cardX + cardW / 2, cardY + 90, f, 9, false, false);
+    drawFingeringDiagram(r, cardX + cardW / 2, cardY + 94, f, 11, false, false);
   } else {
     const char* msg = "OUT OF RANGE";
     const int mw = r.getTextWidth(toybox::kTileFontId, msg);
@@ -405,8 +431,8 @@ void drawSelectedNoteCard(GfxRenderer& r, const Tune& tune, const ScoreLayout& l
 
 void drawFingeringDiagram(GfxRenderer& r, const int cx, const int bottomY, const Fingering& f, const int holeSize,
                           const bool boxed, const bool diffAccent) {
-  const int vGap = (holeSize >= 8) ? 3 : 2;
-  const int colGap = (holeSize >= 8) ? 8 : 4;
+  const int vGap = (holeSize >= 10) ? 3 : 1;
+  const int colGap = (holeSize >= 10) ? 8 : 4;
   const int rows = f.holesPerHand;
   const int totalH = rows * holeSize + (rows - 1) * vGap;
   const int totalW = 2 * holeSize + colGap;
@@ -436,8 +462,8 @@ void drawFingeringDiagram(GfxRenderer& r, const int cx, const int bottomY, const
 
   for (int i = 0; i < rows; ++i) {
     const int cy = topY + i * (holeSize + vGap) + holeSize / 2;
-    drawHole(r, leftCx, cy, holeSize, f.left[i], f.hasThumb && i == 0);
-    drawHole(r, rightCx, cy, holeSize, f.right[i], false);
+    drawHole(r, leftCx, cy, holeSize, f.left[i]);
+    drawHole(r, rightCx, cy, holeSize, f.right[i]);
   }
 }
 
@@ -746,7 +772,7 @@ void renderScorePage(GfxRenderer& r, const Tune& tune, const ScoreLayout& layout
       if (layout.showDiagram[idx]) {
         Fingering f{};
         if (lookupFingering(state.options.system, it.midiPitch, f)) {
-          drawFingeringDiagram(r, x, sl.diagramBottomY, f, 5, marked, layout.isDiffNote[idx] != 0);
+          drawFingeringDiagram(r, x, sl.diagramBottomY, f, 8, marked, layout.isDiffNote[idx] != 0);
         }
       }
     }
