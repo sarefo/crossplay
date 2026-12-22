@@ -88,9 +88,13 @@ void drawHeaderChip(GfxRenderer& r, const int x, const int y, const int w, const
   } else {
     r.drawRoundedRect(x, y, w, h, 1, 4, false);
   }
-  const int font = toybox::kReadingBoldSmallFontId;
+  const int font = toybox::kTileFontId;
   const int tw = r.getTextWidth(font, label);
   toybox::drawCapsCentered(r, font, x + (w - tw) / 2, y, h, label, filled);
+}
+
+int headerChipWidth(GfxRenderer& r, const char* label, const int minW = 36) {
+  return std::max(minW, r.getTextWidth(toybox::kTileFontId, label) + 14);
 }
 
 void drawPillButton(GfxRenderer& r, const int x, const int y, const int w, const int h, const char* label,
@@ -906,24 +910,29 @@ void RecorderActivity::handleScoreInput() {
     const int hitIdx = recorder::hitTestNote(layout_, scorePage_, tx, ty);
     if (hitIdx >= 0) {
       const int16_t tappedNoteIdx = layout_.hits[hitIdx].noteIndex;
-      const bool wasSameNote =
-          (selectedHitIdx_ >= 0 && selectedHitIdx_ < static_cast<int>(layout_.hits.size()) &&
-           layout_.hits[selectedHitIdx_].noteIndex == tappedNoteIdx);
-
-      // In Marked mode, every tap immediately toggles the note's mark AND shows its enlarged card.
-      // In Off/Full mode, first tap previews the enlarged card; tapping again toggles its mark.
-      if (cfg_.fingeringMode == recorder::FingeringMode::Marked || wasSameNote) {
-        toggleMarkOnNote(tappedNoteIdx);
-        // Re-find hit index after layout rebuild (diagram visibility may have shifted staff Y).
-        selectedHitIdx_ = -1;
-        for (int i = 0; i < static_cast<int>(layout_.hits.size()); ++i) {
-          if (layout_.hits[i].noteIndex == tappedNoteIdx && layout_.hits[i].pageIndex == scorePage_) {
-            selectedHitIdx_ = i;
-            break;
+      if (cfg_.fingeringMode == recorder::FingeringMode::Off) {
+        // In OFF mode (no inline diagrams), tapping previews the fingering card;
+        // tapping the same note again toggles its mark.
+        const bool wasSameNote =
+            (selectedHitIdx_ >= 0 && selectedHitIdx_ < static_cast<int>(layout_.hits.size()) &&
+             layout_.hits[selectedHitIdx_].noteIndex == tappedNoteIdx);
+        if (wasSameNote) {
+          toggleMarkOnNote(tappedNoteIdx);
+          selectedHitIdx_ = -1;
+          for (int i = 0; i < static_cast<int>(layout_.hits.size()); ++i) {
+            if (layout_.hits[i].noteIndex == tappedNoteIdx && layout_.hits[i].pageIndex == scorePage_) {
+              selectedHitIdx_ = i;
+              break;
+            }
           }
+        } else {
+          selectedHitIdx_ = hitIdx;
         }
       } else {
-        selectedHitIdx_ = hitIdx;
+        // In MARKED and FULL modes, tapping directly toggles the note's mark in place
+        // (matching the web app) with no extra popup card cluttering the sheet music.
+        toggleMarkOnNote(tappedNoteIdx);
+        selectedHitIdx_ = -1;
       }
       requestUpdate();
     } else if (selectedHitIdx_ >= 0) {
@@ -1187,31 +1196,36 @@ void RecorderActivity::renderBrowser() {
 
   // Solid black top header.
   renderer.fillRect(0, 0, sw, kHeaderH, true);
+  const int chipH = kHeaderH - 12;
+  const int chipY = 6;
+  const int chipGap = 6;
 
   int titleX = 12;
   if (tab_ == Tab::Categories && !activeCategory_.empty()) {
-    drawHeaderChip(renderer, 8, 6, 70, kHeaderH - 12, "< CATS", false);
-    addTouchBox(4, 0, 78, kHeaderH, kActCatBack);
-    titleX = 88;
+    const int bw = headerChipWidth(renderer, "< CATS", 62);
+    drawHeaderChip(renderer, 8, chipY, bw, chipH, "< CATS", false);
+    addTouchBox(4, 0, bw + 8, kHeaderH, kActCatBack);
+    titleX = 8 + bw + 10;
   }
 
-  // Right header buttons: OPT, SYNC, RESUME.
+  // Right header buttons: OPT, SYNC, RESUME (dynamically sized so text never bleeds).
   int rightX = sw - 8;
-  const int chipH = kHeaderH - 12;
-  const int chipY = 6;
 
-  rightX -= 58;
-  drawHeaderChip(renderer, rightX, chipY, 58, chipH, "OPT", false);
-  addTouchBox(rightX - 2, 0, 62, kHeaderH, kActOptions);
+  const int optW = headerChipWidth(renderer, "OPT", 44);
+  rightX -= optW;
+  drawHeaderChip(renderer, rightX, chipY, optW, chipH, "OPT", false);
+  addTouchBox(rightX - 2, 0, optW + 4, kHeaderH, kActOptions);
 
-  rightX -= 68;
-  drawHeaderChip(renderer, rightX, chipY, 62, chipH, "SYNC", true);
-  addTouchBox(rightX - 2, 0, 66, kHeaderH, kActSync);
+  const int syncW = headerChipWidth(renderer, "SYNC", 52);
+  rightX -= syncW + chipGap;
+  drawHeaderChip(renderer, rightX, chipY, syncW, chipH, "SYNC", true);
+  addTouchBox(rightX - 2, 0, syncW + 4, kHeaderH, kActSync);
 
   if (cfg_.lastSong[0] != '\0' && Storage.exists(recorder::songSdPath(cfg_.lastSong).c_str())) {
-    rightX -= 84;
-    drawHeaderChip(renderer, rightX, chipY, 78, chipH, "RESUME", false);
-    addTouchBox(rightX - 2, 0, 82, kHeaderH, kActResume);
+    const int resW = headerChipWidth(renderer, "RESUME", 66);
+    rightX -= resW + chipGap;
+    drawHeaderChip(renderer, rightX, chipY, resW, chipH, "RESUME", false);
+    addTouchBox(rightX - 2, 0, resW + 4, kHeaderH, kActResume);
   }
 
   std::string headerTitle = "RECORDER";
@@ -1219,8 +1233,8 @@ void RecorderActivity::renderBrowser() {
     headerTitle = activeCategory_;
     for (char& c : headerTitle) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
   }
-  headerTitle = truncateToWidth(renderer, toybox::kReadingBoldFontId, headerTitle, rightX - titleX - 10);
-  toybox::drawCapsCentered(renderer, toybox::kReadingBoldFontId, titleX, 0, kHeaderH, headerTitle.c_str(), false);
+  headerTitle = truncateToWidth(renderer, toybox::kReadingBoldSmallFontId, headerTitle, rightX - titleX - 10);
+  toybox::drawCapsCentered(renderer, toybox::kReadingBoldSmallFontId, titleX, 0, kHeaderH, headerTitle.c_str(), false);
 
   // Filter tab strip.
   const int tabY = kHeaderH + 4;
@@ -1236,7 +1250,7 @@ void RecorderActivity::renderBrowser() {
     } else {
       renderer.drawRoundedRect(tx, tabY, tabW, kBrowserTabH - 6, 1, 4, true);
     }
-    const int font = toybox::kReadingBoldSmallFontId;
+    const int font = toybox::kTileFontId;
     const int tw = renderer.getTextWidth(font, kTabLabels[t]);
     toybox::drawCapsCentered(renderer, font, tx + (tabW - tw) / 2, tabY, kBrowserTabH - 6, kTabLabels[t], !active);
     addTouchBox(tx, tabY - 2, tabW, kBrowserTabH, kActTab, t);
@@ -1308,14 +1322,14 @@ void RecorderActivity::renderBrowser() {
         }
       }
 
-      const int metaW = rightMeta.empty() ? 0 : renderer.getTextWidth(toybox::kReadingSmallFontId, rightMeta.c_str()) + 12;
+      const int metaW = rightMeta.empty() ? 0 : renderer.getTextWidth(toybox::kTileFontId, rightMeta.c_str()) + 12;
       const int maxLeftW = sw - 38 - metaW;
-      const std::string fitted = truncateToWidth(renderer, toybox::kReadingFontId, leftLabel, maxLeftW);
+      const std::string fitted = truncateToWidth(renderer, toybox::kReadingSmallFontId, leftLabel, maxLeftW);
 
-      toybox::drawCapsCentered(renderer, toybox::kReadingFontId, 20, ry, rowH, fitted.c_str(), true);
+      toybox::drawCapsCentered(renderer, toybox::kReadingSmallFontId, 20, ry, rowH, fitted.c_str(), true);
       if (!rightMeta.empty()) {
-        const int rw = renderer.getTextWidth(toybox::kReadingSmallFontId, rightMeta.c_str());
-        toybox::drawCapsCentered(renderer, toybox::kReadingSmallFontId, sw - 16 - rw, ry, rowH, rightMeta.c_str(), true);
+        const int rw = renderer.getTextWidth(toybox::kTileFontId, rightMeta.c_str());
+        toybox::drawCapsCentered(renderer, toybox::kTileFontId, sw - 16 - rw, ry, rowH, rightMeta.c_str(), true);
       }
       addTouchBox(8, ry, sw - 16, rowH, kActRow, idx);
     }
@@ -1327,81 +1341,88 @@ void RecorderActivity::renderBrowser() {
   const int pages = totalBrowserPages();
 
   if (browserPage_ > 0) {
-    renderer.drawRoundedRect(10, fy + 4, 96, kFooterH - 8, 1, 4, true);
+    renderer.drawRoundedRect(10, fy + 4, 88, kFooterH - 8, 1, 4, true);
     const char* prev = "< PREV";
-    const int pw = renderer.getTextWidth(toybox::kReadingBoldSmallFontId, prev);
-    toybox::drawCapsCentered(renderer, toybox::kReadingBoldSmallFontId, 10 + (96 - pw) / 2, fy + 4, kFooterH - 8, prev,
-                             true);
-    addTouchBox(6, fy, 104, kFooterH, kActPrevPage);
+    const int pw = renderer.getTextWidth(toybox::kTileFontId, prev);
+    toybox::drawCapsCentered(renderer, toybox::kTileFontId, 10 + (88 - pw) / 2, fy + 4, kFooterH - 8, prev, true);
+    addTouchBox(6, fy, 96, kFooterH, kActPrevPage);
   }
   if (browserPage_ + 1 < pages) {
-    renderer.drawRoundedRect(sw - 106, fy + 4, 96, kFooterH - 8, 1, 4, true);
+    renderer.drawRoundedRect(sw - 98, fy + 4, 88, kFooterH - 8, 1, 4, true);
     const char* next = "NEXT >";
-    const int nw = renderer.getTextWidth(toybox::kReadingBoldSmallFontId, next);
-    toybox::drawCapsCentered(renderer, toybox::kReadingBoldSmallFontId, sw - 106 + (96 - nw) / 2, fy + 4, kFooterH - 8,
-                             next, true);
-    addTouchBox(sw - 110, fy, 104, kFooterH, kActNextPage);
+    const int nw = renderer.getTextWidth(toybox::kTileFontId, next);
+    toybox::drawCapsCentered(renderer, toybox::kTileFontId, sw - 98 + (88 - nw) / 2, fy + 4, kFooterH - 8, next, true);
+    addTouchBox(sw - 102, fy, 96, kFooterH, kActNextPage);
   }
 
   char pageBuf[64];
   std::snprintf(pageBuf, sizeof(pageBuf), "PAGE %d / %d  (%d %s)", browserPage_ + 1, pages, totalItems,
                 (tab_ == Tab::Categories && activeCategory_.empty()) ? "CATEGORIES" : "TUNES");
-  const int cw = renderer.getTextWidth(toybox::kReadingSmallFontId, pageBuf);
-  toybox::drawCapsCentered(renderer, toybox::kReadingSmallFontId, (sw - cw) / 2, fy, kFooterH, pageBuf, true);
+  const int cw = renderer.getTextWidth(toybox::kTileFontId, pageBuf);
+  toybox::drawCapsCentered(renderer, toybox::kTileFontId, (sw - cw) / 2, fy, kFooterH, pageBuf, true);
 }
 
 void RecorderActivity::renderScore() {
   const int sw = renderer.getScreenWidth();
   const int sh = renderer.getScreenHeight();
 
-  // Compact solid-black score header.
+  // Compact solid-black score header with dynamically sized 1-bit chips (zero overflow).
   renderer.fillRect(0, 0, sw, kHeaderH, true);
   const int chipY = 6;
   const int chipH = kHeaderH - 12;
+  const int chipGap = 6;
 
-  drawHeaderChip(renderer, 8, chipY, 64, chipH, "< LIST", false);
-  addTouchBox(0, 0, 76, kHeaderH, kActScoreBack);
+  const int backW = headerChipWidth(renderer, "< LIST", 58);
+  drawHeaderChip(renderer, 8, chipY, backW, chipH, "< LIST", false);
+  addTouchBox(0, 0, backW + 12, kHeaderH, kActScoreBack);
 
   // Right-side interactive quick-toggles: [SYS] [MODE] [REF] [OPT] [< 1/N >]
   int rightX = sw - 8;
 
   if (layout_.pageCount > 1) {
-    rightX -= 28;
-    drawHeaderChip(renderer, rightX, chipY, 26, chipH, ">", scorePage_ + 1 < layout_.pageCount);
-    addTouchBox(rightX - 2, 0, 32, kHeaderH, kActNextPage);
+    const int nw = 24;
+    rightX -= nw;
+    drawHeaderChip(renderer, rightX, chipY, nw, chipH, ">", scorePage_ + 1 < layout_.pageCount);
+    addTouchBox(rightX - 2, 0, nw + 6, kHeaderH, kActNextPage);
+    rightX -= 4;
   }
 
   char pageBuf[16];
   std::snprintf(pageBuf, sizeof(pageBuf), "%d/%d", scorePage_ + 1, std::max(1, layout_.pageCount));
-  const int pgW = std::max(34, renderer.getTextWidth(toybox::kReadingBoldSmallFontId, pageBuf) + 8);
+  const int pgW = renderer.getTextWidth(toybox::kTileFontId, pageBuf) + 8;
   rightX -= pgW;
-  toybox::drawCapsCentered(renderer, toybox::kReadingBoldSmallFontId, rightX + 4, 0, kHeaderH, pageBuf, false);
+  toybox::drawCapsCentered(renderer, toybox::kTileFontId, rightX + 4, 0, kHeaderH, pageBuf, false);
 
   if (layout_.pageCount > 1) {
-    rightX -= 28;
-    drawHeaderChip(renderer, rightX, chipY, 26, chipH, "<", scorePage_ > 0);
-    addTouchBox(rightX - 2, 0, 30, kHeaderH, kActPrevPage);
+    const int pw = 24;
+    rightX -= pw + 4;
+    drawHeaderChip(renderer, rightX, chipY, pw, chipH, "<", scorePage_ > 0);
+    addTouchBox(rightX - 2, 0, pw + 4, kHeaderH, kActPrevPage);
   }
 
-  rightX -= 50;
-  drawHeaderChip(renderer, rightX, chipY, 46, chipH, "OPT", false);
-  addTouchBox(rightX - 2, 0, 50, kHeaderH, kActOptions);
+  const int optW = headerChipWidth(renderer, "OPT", 42);
+  rightX -= optW + chipGap;
+  drawHeaderChip(renderer, rightX, chipY, optW, chipH, "OPT", false);
+  addTouchBox(rightX - 2, 0, optW + 4, kHeaderH, kActOptions);
 
-  rightX -= 50;
-  drawHeaderChip(renderer, rightX, chipY, 46, chipH, "REF", cfg_.showRefRow);
-  addTouchBox(rightX - 2, 0, 50, kHeaderH, kActToggleRef);
+  const int refW = headerChipWidth(renderer, "REF", 42);
+  rightX -= refW + chipGap;
+  drawHeaderChip(renderer, rightX, chipY, refW, chipH, "REF", cfg_.showRefRow);
+  addTouchBox(rightX - 2, 0, refW + 4, kHeaderH, kActToggleRef);
 
   const char* modeLbl = (cfg_.fingeringMode == recorder::FingeringMode::Off)
                             ? "OFF"
                             : (cfg_.fingeringMode == recorder::FingeringMode::Marked ? "MRK" : "ALL");
-  rightX -= 52;
-  drawHeaderChip(renderer, rightX, chipY, 48, chipH, modeLbl, cfg_.fingeringMode != recorder::FingeringMode::Off);
-  addTouchBox(rightX - 2, 0, 52, kHeaderH, kActCycleFingering);
+  const int modeW = headerChipWidth(renderer, modeLbl, 44);
+  rightX -= modeW + chipGap;
+  drawHeaderChip(renderer, rightX, chipY, modeW, chipH, modeLbl, cfg_.fingeringMode != recorder::FingeringMode::Off);
+  addTouchBox(rightX - 2, 0, modeW + 4, kHeaderH, kActCycleFingering);
 
   const char* sysLbl = recorder::systemShortName(cfg_.system);
-  rightX -= 52;
-  drawHeaderChip(renderer, rightX, chipY, 48, chipH, sysLbl, false);
-  addTouchBox(rightX - 2, 0, 52, kHeaderH, kActCycleSystem);
+  const int sysW = headerChipWidth(renderer, sysLbl, 44);
+  rightX -= sysW + chipGap;
+  drawHeaderChip(renderer, rightX, chipY, sysW, chipH, sysLbl, false);
+  addTouchBox(rightX - 2, 0, sysW + 4, kHeaderH, kActCycleSystem);
 
   // Title + key/transpose badge in remaining header space.
   std::string titleStr = currentTune_.title;
@@ -1412,9 +1433,10 @@ void RecorderActivity::renderScore() {
     std::snprintf(keyMeta, sizeof(keyMeta), " [%s]", currentTune_.key.label);
   }
   titleStr += keyMeta;
-  const int titleX = 80;
-  const std::string fittedTitle = truncateToWidth(renderer, toybox::kReadingBoldFontId, titleStr, rightX - titleX - 8);
-  toybox::drawCapsCentered(renderer, toybox::kReadingBoldFontId, titleX, 0, kHeaderH, fittedTitle.c_str(), false);
+  const int titleX = 8 + backW + 10;
+  const std::string fittedTitle =
+      truncateToWidth(renderer, toybox::kReadingBoldSmallFontId, titleStr, std::max(40, rightX - titleX - 10));
+  toybox::drawCapsCentered(renderer, toybox::kReadingBoldSmallFontId, titleX, 0, kHeaderH, fittedTitle.c_str(), false);
 
   // Sheet music page!
   recorder::RenderState st{};
@@ -1434,9 +1456,10 @@ void RecorderActivity::renderOptions() {
   const int sh = renderer.getScreenHeight();
 
   renderer.fillRect(0, 0, sw, kHeaderH, true);
-  toybox::drawCapsCentered(renderer, toybox::kReadingBoldFontId, 14, 0, kHeaderH, "RECORDER OPTIONS", false);
-  drawHeaderChip(renderer, sw - 82, 6, 74, kHeaderH - 12, "DONE", true);
-  addTouchBox(sw - 86, 0, 86, kHeaderH, kActOptDone);
+  toybox::drawCapsCentered(renderer, toybox::kReadingBoldSmallFontId, 14, 0, kHeaderH, "RECORDER OPTIONS", false);
+  const int doneW = headerChipWidth(renderer, "DONE", 60);
+  drawHeaderChip(renderer, sw - doneW - 8, 6, doneW, kHeaderH - 12, "DONE", true);
+  addTouchBox(sw - doneW - 12, 0, doneW + 12, kHeaderH, kActOptDone);
 
   struct OptRow {
     const char* label;
@@ -1475,29 +1498,27 @@ void RecorderActivity::renderOptions() {
     } else {
       renderer.drawLine(20, ry + rowH - 1, sw - 20, ry + rowH - 1, true);
     }
-    toybox::drawCapsCentered(renderer, toybox::kReadingFontId, 30, ry, rowH, rows[i].label, true);
+    toybox::drawCapsCentered(renderer, toybox::kReadingSmallFontId, 30, ry, rowH, rows[i].label, true);
 
     if (rows[i].hasStepper) {
       // Draw [-]  value  [+]
       const int plusX = sw - 64;
       const int minusX = sw - 220;
       renderer.drawRoundedRect(minusX, ry + 6, 36, rowH - 12, 1, 4, true);
-      toybox::drawCapsCentered(renderer, toybox::kReadingBoldFontId, minusX + 13, ry + 6, rowH - 12, "-", true);
+      toybox::drawCapsCentered(renderer, toybox::kTileFontId, minusX + 14, ry + 6, rowH - 12, "-", true);
       addTouchBox(minusX - 4, ry, 44, rowH, kActTransposeMinus);
 
       renderer.drawRoundedRect(plusX, ry + 6, 36, rowH - 12, 1, 4, true);
-      toybox::drawCapsCentered(renderer, toybox::kReadingBoldFontId, plusX + 11, ry + 6, rowH - 12, "+", true);
+      toybox::drawCapsCentered(renderer, toybox::kTileFontId, plusX + 13, ry + 6, rowH - 12, "+", true);
       addTouchBox(plusX - 4, ry, 44, rowH, kActTransposePlus);
 
-      const int vw = renderer.getTextWidth(toybox::kReadingBoldSmallFontId, rows[i].value.c_str());
+      const int vw = renderer.getTextWidth(toybox::kTileFontId, rows[i].value.c_str());
       const int midX = (minusX + 36 + plusX) / 2;
-      toybox::drawCapsCentered(renderer, toybox::kReadingBoldSmallFontId, midX - vw / 2, ry, rowH, rows[i].value.c_str(),
-                               true);
+      toybox::drawCapsCentered(renderer, toybox::kTileFontId, midX - vw / 2, ry, rowH, rows[i].value.c_str(), true);
       addTouchBox(20, ry, minusX - 26, rowH, kActOptRow, i);
     } else {
-      const int vw = renderer.getTextWidth(toybox::kReadingBoldSmallFontId, rows[i].value.c_str());
-      toybox::drawCapsCentered(renderer, toybox::kReadingBoldSmallFontId, sw - 28 - vw, ry, rowH, rows[i].value.c_str(),
-                               true);
+      const int vw = renderer.getTextWidth(toybox::kTileFontId, rows[i].value.c_str());
+      toybox::drawCapsCentered(renderer, toybox::kTileFontId, sw - 28 - vw, ry, rowH, rows[i].value.c_str(), true);
       addTouchBox(16, ry, sw - 32, rowH, kActOptRow, i);
     }
   }

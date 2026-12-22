@@ -148,13 +148,18 @@ void drawKeySignature(GfxRenderer& r, const KeySig& ks, const int startX, const 
   }
 }
 
+void drawTextBaseline(GfxRenderer& r, const int fontId, const int x, const int baselineY, const char* text,
+                      const bool black = true) {
+  const toybox::FontMetrics fm = toybox::metricsFor(fontId);
+  r.drawText(fontId, x, baselineY - fm.ascender, text, black);
+}
+
 void drawTimeSignature(GfxRenderer& r, const Meter& m, const int cx, const int16_t staffTopY) {
   if (m.freeMeter) return;
-  const int font = toybox::kReadingBoldSmallFontId;
+  const int font = toybox::kTileFontId;
   if (m.commonTime || m.cutTime) {
     const int tw = r.getTextWidth(font, "C");
-    const int x = cx - tw / 2;
-    r.drawText(font, x, staffTopY + 5, "C", true);
+    toybox::drawCapsCentered(r, font, cx - tw / 2, staffTopY, kStaffHeight, "C", true);
     if (m.cutTime) {
       r.drawLine(cx, staffTopY + 3, cx, staffTopY + kStaffHeight - 3, true);
     }
@@ -166,8 +171,8 @@ void drawTimeSignature(GfxRenderer& r, const Meter& m, const int cx, const int16
   std::snprintf(denBuf, sizeof(denBuf), "%u", static_cast<unsigned>(m.den));
   const int nw = r.getTextWidth(font, numBuf);
   const int dw = r.getTextWidth(font, denBuf);
-  r.drawText(font, cx - nw / 2, staffTopY - 2, numBuf, true);
-  r.drawText(font, cx - dw / 2, staffTopY + 12, denBuf, true);
+  toybox::drawCapsCentered(r, font, cx - nw / 2, staffTopY, kStaffHeight / 2, numBuf, true);
+  toybox::drawCapsCentered(r, font, cx - dw / 2, staffTopY + kStaffHeight / 2, kStaffHeight / 2, denBuf, true);
 }
 
 void drawLedgerLines(GfxRenderer& r, const int cx, const int16_t staffTopY, const int diatonicStep) {
@@ -228,12 +233,12 @@ void drawBarline(GfxRenderer& r, const BarKind kind, const int x, const int16_t 
   }
 
   if (volta > 0) {
-    const int vy = staffTopY - 14;
-    r.drawLine(x, vy, x, vy + 9, true);
+    const int vy = staffTopY - 17;
+    r.drawLine(x, vy, x, vy + 10, true);
     r.drawLine(x, vy, x + 36, vy, true);
     char vbuf[4];
     std::snprintf(vbuf, sizeof(vbuf), "%u.", static_cast<unsigned>(volta));
-    r.drawText(toybox::kReadingSmallFontId, x + 4, vy - 1, vbuf, true);
+    drawTextBaseline(r, toybox::kTileFontId, x + 4, vy + 14, vbuf, true);
   }
 }
 
@@ -246,8 +251,8 @@ void drawRest(GfxRenderer& r, const Item& it, const int x, const int16_t staffTo
     r.drawLine(x + 10, y, x + 10, y + 14, true);
     char buf[8];
     std::snprintf(buf, sizeof(buf), "%u", static_cast<unsigned>(it.multiBarRest));
-    const int tw = r.getTextWidth(toybox::kReadingBoldSmallFontId, buf);
-    r.drawText(toybox::kReadingBoldSmallFontId, x - tw / 2, staffTopY - 14, buf, true);
+    const int tw = r.getTextWidth(toybox::kTileFontId, buf);
+    drawTextBaseline(r, toybox::kTileFontId, x - tw / 2, staffTopY - 4, buf, true);
     return;
   }
 
@@ -328,7 +333,7 @@ void drawReferenceRow(GfxRenderer& r, const Tune& tune, const ScoreLayout& layou
   r.fillRect(contentX + 4, topY, contentW - 8, h, false);
   r.drawLine(contentX + 6, topY + h - 1, contentX + contentW - 6, topY + h - 1, true);
 
-  const int cellW = 30;
+  const int cellW = 42;
   const int maxCells = std::max(1, (contentW - 16) / cellW);
   const int count = std::min(static_cast<int>(pitches.size()), maxCells);
   const int totalW = count * cellW;
@@ -340,13 +345,14 @@ void drawReferenceRow(GfxRenderer& r, const Tune& tune, const ScoreLayout& layou
     const int cx = startX + i * cellW + cellW / 2;
     char label[8];
     formatPitchName(midi, label, sizeof(label), preferFlats);
-    const int tw = r.getTextWidth(toybox::kReadingSmallFontId, label);
-    r.drawText(toybox::kReadingSmallFontId, cx - tw / 2, topY + 1, label, true);
+    const int tw = r.getTextWidth(toybox::kTileFontId, label);
+    // Label cap ink sits cleanly in [topY+2, topY+15]; diagram sits below in [topY+21, topY+51].
+    drawTextBaseline(r, toybox::kTileFontId, cx - tw / 2, topY + 15, label, true);
 
     Fingering f{};
     if (lookupFingering(opts.system, midi, f)) {
       const bool isDiff = opts.diffHints && opts.system != FingeringSystem::DiziD && differsBaroqueGerman(midi);
-      drawFingeringDiagram(r, cx, topY + h - 4, f, 5, false, isDiff);
+      drawFingeringDiagram(r, cx, topY + h - 5, f, 5, false, isDiff);
     }
   }
 }
@@ -359,14 +365,14 @@ void drawSelectedNoteCard(GfxRenderer& r, const Tune& tune, const ScoreLayout& l
 
   Fingering f{};
   const bool hasFingering = lookupFingering(state.options.system, hit.midiPitch, f);
-  const int cardW = 104;
-  const int cardH = 98;
+  const int cardW = 122;
+  const int cardH = 120;
   // Place in bottom-right corner unless the tapped note itself is in the bottom-right quadrant.
   const bool placeLeft = (hit.cx > contentX + contentW - cardW - 24 && hit.cy > contentY + contentH - cardH - 24);
   const int cardX = placeLeft ? (contentX + 10) : (contentX + contentW - cardW - 10);
   const int cardY = contentY + contentH - cardH - 8;
 
-  // Crisp double-framed white card with subtle shadow.
+  // Crisp framed white card with subtle shadow.
   r.fillRect(cardX + 3, cardY + 3, cardW, cardH, true);
   r.fillRect(cardX, cardY, cardW, cardH, false);
   r.drawRect(cardX, cardY, cardW, cardH, 2, true);
@@ -379,20 +385,20 @@ void drawSelectedNoteCard(GfxRenderer& r, const Tune& tune, const ScoreLayout& l
 
   char headerBuf[24];
   std::snprintf(headerBuf, sizeof(headerBuf), "%s %s", pitchBuf, systemShortName(state.options.system));
-  const int hw = r.getTextWidth(toybox::kReadingBoldSmallFontId, headerBuf);
-  r.drawText(toybox::kReadingBoldSmallFontId, cardX + (cardW - hw) / 2, cardY + 5, headerBuf, true);
+  const int hw = r.getTextWidth(toybox::kTileFontId, headerBuf);
+  toybox::drawCapsCentered(r, toybox::kTileFontId, cardX + (cardW - hw) / 2, cardY + 4, 20, headerBuf, true);
 
   if (hasFingering) {
-    drawFingeringDiagram(r, cardX + cardW / 2, cardY + cardH - 18, f, 10, false, false);
+    drawFingeringDiagram(r, cardX + cardW / 2, cardY + 90, f, 9, false, false);
   } else {
     const char* msg = "OUT OF RANGE";
-    const int mw = r.getTextWidth(toybox::kReadingSmallFontId, msg);
-    r.drawText(toybox::kReadingSmallFontId, cardX + (cardW - mw) / 2, cardY + 42, msg, true);
+    const int mw = r.getTextWidth(toybox::kTileFontId, msg);
+    toybox::drawCapsCentered(r, toybox::kTileFontId, cardX + (cardW - mw) / 2, cardY + 46, 24, msg, true);
   }
 
-  const char* foot = isMarked ? "MARKED" : (isDiff ? "BAR!=GER" : "TAP: MARK");
-  const int fw = r.getTextWidth(toybox::kReadingSmallFontId, foot);
-  r.drawText(toybox::kReadingSmallFontId, cardX + (cardW - fw) / 2, cardY + cardH - 16, foot, true);
+  const char* foot = isMarked ? "MARKED" : (isDiff ? "BAR!=GER" : "TAP TO MARK");
+  const int fw = r.getTextWidth(toybox::kTileFontId, foot);
+  toybox::drawCapsCentered(r, toybox::kTileFontId, cardX + (cardW - fw) / 2, cardY + cardH - 22, 18, foot, true);
 }
 
 }  // namespace
@@ -609,13 +615,13 @@ void renderScorePage(GfxRenderer& r, const Tune& tune, const ScoreLayout& layout
       const Item& it = tune.items[idx];
       const int x = sl.itemX[k];
 
-      // Chord symbol above staff (avoid overlapping adjacent chord labels).
+      // Chord symbol above staff (compact 1-bit font with exact baseline so it never collides).
       if (state.options.showChords && it.chord[0] != '\0') {
-        const int cw = r.getTextWidth(toybox::kReadingBoldSmallFontId, it.chord);
+        const int cw = r.getTextWidth(toybox::kTileFontId, it.chord);
         int cx = x - 4;
-        if (cx < lastChordEndX + 4) cx = lastChordEndX + 4;
+        if (cx < lastChordEndX + 5) cx = lastChordEndX + 5;
         if (cx + cw <= sl.rightX + 4) {
-          r.drawText(toybox::kReadingBoldSmallFontId, cx, sl.chordY, it.chord, true);
+          drawTextBaseline(r, toybox::kTileFontId, cx, sl.chordBaselineY, it.chord, true);
           lastChordEndX = cx + cw;
         }
       }
@@ -683,8 +689,8 @@ void renderScorePage(GfxRenderer& r, const Tune& tune, const ScoreLayout& layout
         const int midX = (x + sl.itemX[endK]) / 2;
         char tbuf[4];
         std::snprintf(tbuf, sizeof(tbuf), "%u", static_cast<unsigned>(it.tupletNum));
-        const int tw = r.getTextWidth(toybox::kReadingSmallFontId, tbuf);
-        r.drawText(toybox::kReadingSmallFontId, midX - tw / 2, sl.staffTopY - 15, tbuf, true);
+        const int tw = r.getTextWidth(toybox::kTileFontId, tbuf);
+        drawTextBaseline(r, toybox::kTileFontId, midX - tw / 2, sl.staffTopY - 4, tbuf, true);
       }
 
       // Ties.

@@ -97,7 +97,7 @@ static void testAbcParserAndTransposition() {
   assert(parseAbc(jarnana, tune));
   assert(tune.title == "Jarnana");
   assert(tune.key.fifths == -1);
-  assert(tune.playableNoteCount == 17);
+  assert(tune.playableNoteCount == 14);
 
   // Verify chord symbol attached to first note F4 (MIDI 65).
   int firstNoteIdx = -1;

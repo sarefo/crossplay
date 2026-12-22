@@ -27,7 +27,7 @@ struct StaffLine {
   int16_t rightX = 0;
   int16_t staffTopY = 0;     // Y of top line (F5, diatonicStep = 8)
   int16_t diagramBottomY = 0;
-  int16_t chordY = 0;
+  int16_t chordBaselineY = 0;
   bool hasDiagrams = false;
   bool hasChords = false;
   bool showMeter = false;

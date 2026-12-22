@@ -11,8 +11,9 @@ constexpr int kClefWidth = 22;
 constexpr int kKeyAccAdvance = 8;
 constexpr int kMeterWidth = 18;
 constexpr int kDiagramMinSlotW = 24;
-constexpr int kDiagramHeight = 32;  // 4 holes * 6px + gaps + border
-constexpr int kRefRowHeight = 52;
+constexpr int kDiagramHeight = 30;  // 4 holes * 5px + gaps + optional marked border
+constexpr int kChordInkHeight = 13; // toybox::kTileFontId cap height
+constexpr int kRefRowHeight = 56;
 
 int keySigWidth(const KeySig& ks) {
   const int count = std::abs(static_cast<int>(ks.fifths));
@@ -121,8 +122,8 @@ ScoreLayout computeScoreLayout(const Tune& tune, const int16_t contentX, const i
     layout.isDiffNote[i] = isDiff ? 1 : 0;
 
     bool isFirstDiff = false;
-    if (isDiff && it.midiPitch >= 0 && it.midiPitch < 128 && !seenDiffMidi[it.midiPitch]) {
-      seenDiffMidi[it.midiPitch] = true;
+    if (isDiff && it.midiPitch >= 0 && !seenDiffMidi[static_cast<unsigned>(it.midiPitch)]) {
+      seenDiffMidi[static_cast<unsigned>(it.midiPitch)] = true;
       isFirstDiff = true;
     }
 
@@ -309,13 +310,24 @@ ScoreLayout computeScoreLayout(const Tune& tune, const int16_t contentX, const i
     const int highLedgerPx = std::max(0, (maxStep - 8) * kStaffSpace / 2);
     const int lowLedgerPx = std::max(0, (0 - minStep) * kStaffSpace / 2);
 
-    int topReserve = 16 + highLedgerPx;
-    if (hasVolta) topReserve = std::max(topReserve, 24 + highLedgerPx);
-    if (hasFermata) topReserve += 6;
-    if (sl.hasDiagrams) topReserve += kDiagramHeight + 8;
-    if (sl.hasChords) topReserve += 16;
+    // Clear upward stems/beams (notes around B4..D5 with stems up reach ~16px above staffTopY)
+    // as well as high ledger lines, volta brackets, and fermatas.
+    int stemClearance = std::max(18, highLedgerPx + 10);
+    if (hasVolta) stemClearance = std::max(stemClearance, highLedgerPx + 20);
+    if (hasFermata) stemClearance += 6;
 
-    const int bottomReserve = std::max(22, 16 + lowLedgerPx);
+    // Stack vertical bands cleanly bottom-up above staffTopY (zero overlap):
+    // [chords 13+6] [diagrams 30+5] [stemClearance] [staff 28] [bottomReserve]
+    int topReserve = stemClearance + 4;
+    const int diagGapAboveStaff = stemClearance + 2;
+    if (sl.hasDiagrams) {
+      topReserve = diagGapAboveStaff + kDiagramHeight + 5;
+    }
+    if (sl.hasChords) {
+      topReserve += kChordInkHeight + 7;
+    }
+
+    const int bottomReserve = std::max(18, 14 + lowLedgerPx);
     const int bandHeight = topReserve + kStaffHeight + bottomReserve;
 
     if (cursorY > topStartY && cursorY + bandHeight > pageBottomY) {
@@ -325,11 +337,13 @@ ScoreLayout computeScoreLayout(const Tune& tune, const int16_t contentX, const i
 
     sl.pageIndex = currentPage;
     sl.staffTopY = static_cast<int16_t>(cursorY + topReserve);
-    // Diagram sits directly above high notes/staff; chord symbol sits right above diagrams (or staff).
-    sl.diagramBottomY = static_cast<int16_t>(sl.staffTopY - 12 - highLedgerPx);
-    sl.chordY = sl.hasDiagrams ? static_cast<int16_t>(sl.diagramBottomY - kDiagramHeight - 15)
-                               : static_cast<int16_t>(sl.staffTopY - 22 - highLedgerPx);
-    if (sl.chordY < cursorY) sl.chordY = cursorY;
+    sl.diagramBottomY = static_cast<int16_t>(sl.staffTopY - diagGapAboveStaff);
+    // Exact ink baseline for chord symbols (never bleeds into diagrams or staff!).
+    if (sl.hasDiagrams) {
+      sl.chordBaselineY = static_cast<int16_t>(sl.diagramBottomY - kDiagramHeight - 6);
+    } else {
+      sl.chordBaselineY = static_cast<int16_t>(sl.staffTopY - stemClearance - 5);
+    }
 
     // Emit touch hitboxes for every playable note on this staff.
     const int count = sl.endItem - sl.startItem;
