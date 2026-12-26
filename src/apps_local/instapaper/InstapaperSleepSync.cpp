@@ -178,7 +178,7 @@ bool sleepSync() {
   BridgeState bridge;
   if (!library.loadBridgeState(bridge) || !bridge.paired || bridge.token.empty()) return false;
 
-  library.load();
+  if (!library.load()) return false;
   const int64_t now = static_cast<int64_t>(std::time(nullptr));
   const bool clockTrusted = clockfloor::trusted(now);
 
@@ -266,7 +266,7 @@ bool sleepSync() {
     return wake.check();
   }
 
-  library.load();
+  if (!library.load()) return wake.check();
   const MergePlan plan = mergeSummary(library.articles(), deliveredArticles(summary), summary.deleteIds,
                                       summary.archived, library.presentIds());
   for (const int64_t id : plan.drop) library.removeArticle(id);
