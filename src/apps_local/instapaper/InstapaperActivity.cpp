@@ -1,6 +1,7 @@
 #include "InstapaperActivity.h"
 
 #include <BidiUtils.h>
+#include <BlePageTurner.h>
 #include <Epub/Page.h>
 #include <FontCacheManager.h>
 #include <HalClock.h>
@@ -292,6 +293,8 @@ void InstapaperActivity::request(const Step next, const char* busyMessage) {
 }
 
 void InstapaperActivity::needNetwork(const Step next, const char* busyMessage) {
+  // Release BLE page turner (~47 KB internal DRAM) before bringing up Wi-Fi.
+  bleturner::stopNow(2000);
   if (WiFi.status() == WL_CONNECTED) {
     request(next, busyMessage);
     return;
@@ -1669,11 +1672,35 @@ void InstapaperActivity::turnPage(const int delta) {
   topLine_ = nextTop;
   pageTurned_ = true;
   showStatusMessage_ = false;
+  bleturner::acknowledgeLinkNote();
   // Kick off the render immediately; persist index.tsv once the user pauses
   // paging (or immediately on close/sleep) so SD writes never add page latency.
   requestUpdate();
   saveProgress(/*writeToCard=*/false);
   if (progressDirtyOnCard_) progressSaveAtMs_ = millis() + 1500;
+}
+
+bool InstapaperActivity::handleRemoteTurn(const bool forward, const bool chapter) {
+  if (phase_ != Phase::Reading || readerOverlayOpen_ || needsInitialPlacement_.load(std::memory_order_acquire) ||
+      visibleLines_ == 0) {
+    return false;
+  }
+  const uint32_t before = topLine_;
+  const int step = chapter ? 5 : 1;
+  turnPage(forward ? step : -step);
+  return topLine_ != before;
+}
+
+bool InstapaperActivity::handleRemoteShortcut(const bool readerMenu) {
+  if (phase_ != Phase::Reading) return false;
+  if (readerMenu) {
+    readerOverlayOpen_ = !readerOverlayOpen_;
+    requestUpdate();
+    return true;
+  }
+  readerOverlayOpen_ = false;
+  startSelection(-1, -1, ClipSelectionActivity::Mode::Clip);
+  return true;
 }
 
 // --- Rendering -----------------------------------------------------------
