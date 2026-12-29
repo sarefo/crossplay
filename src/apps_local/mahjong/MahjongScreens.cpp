@@ -10,8 +10,8 @@ namespace {
 
 using namespace mahjong;
 
-constexpr int kSideMargin = 16;
-constexpr int kBottomMargin = 16;
+constexpr int kSideMargin = toybox::kMargin;
+constexpr int kBottomMargin = toybox::kMargin;
 
 // Header band chip styles (same knocked-out / outlined vocabulary as Solitaire).
 fui::StyleSet headerFilledStyles() {
@@ -138,9 +138,9 @@ void buildMenu(toybox::Screen& screen, const MenuModel& model) {
   const LayoutInfo activeInfo = layoutInfo(model.hasSave ? model.savedLayout : model.preferredLayout);
   char stateLine[80];
   if (model.hasSave) {
-    std::snprintf(stateLine, sizeof(stateLine), "%s - %d TILES LEFT", activeInfo.name, model.savedRemaining);
+    std::snprintf(stateLine, sizeof(stateLine), "%s - %d LEFT", activeInfo.name, model.savedRemaining);
   } else {
-    std::snprintf(stateLine, sizeof(stateLine), "%s - %s", activeInfo.name, activeInfo.subtitle);
+    std::snprintf(stateLine, sizeof(stateLine), "%s - %d TILES", activeInfo.name, activeInfo.tileCount);
   }
   fui::TextStyle sub;
   sub.font = toybox::kUiFont;
@@ -236,8 +236,8 @@ void buildBoard(toybox::Screen& screen, const BoardModel& model, Layout& layout)
 
   // Standing header controls (knocked out of the solid black band).
   // 108px comfortably clears MENU (102px) and UNDO (95px) in toybox_20 with no truncation.
-  const int16_t btnY = 8;
-  const int16_t btnH = static_cast<int16_t>(toybox::headerBandRect(screen).height - btnY * 2);
+  const int16_t btnH = kBandButtonH;
+  const int16_t btnY = static_cast<int16_t>((toybox::headerBandRect(screen).height - btnH) / 2);
   const int16_t btnW = 108;
   const int16_t btnGap = 10;
   const int16_t menuX = static_cast<int16_t>(band.width - kSideMargin - btnW);
@@ -299,7 +299,7 @@ void buildBoard(toybox::Screen& screen, const BoardModel& model, Layout& layout)
   layout.boardArea = body;
   const LayoutInfo info = layoutInfo(game.layout());
 
-  const int16_t padX = 10;
+  const int16_t padX = (toybox::kMargin > 16) ? static_cast<int16_t>(toybox::kMargin) : 10;
   const int16_t padY = toybox::kGutter;
   const int16_t depth = info.tileCount <= 80 ? 4 : 3;
   const int16_t stackShift = static_cast<int16_t>((info.layers - 1) * depth);
@@ -498,7 +498,7 @@ void buildRules(toybox::Screen& screen) {
   small.align = fui::TextAlign::Left;
 
   target.text(toybox::inkCentred(fui::makeRect(left, top, textW, 30), toybox::kUiCut),
-              "MATCH PAIRS OF FREE TILES TO CLEAR THE BOARD.", body);
+              "MATCH FREE PAIRS TO CLEAR THE BOARD.", body);
   target.text(fui::makeRect(left, static_cast<int16_t>(top + 40), textW, 24),
               "A TILE IS FREE WHEN NOTHING SITS ON TOP OF IT AND ITS LEFT OR RIGHT SIDE IS OPEN.", small);
   target.text(fui::makeRect(left, static_cast<int16_t>(top + 70), textW, 24),
