@@ -8,8 +8,8 @@ namespace {
 
 using namespace game2048;
 
-constexpr int16_t kSideMargin = 16;
-constexpr int16_t kBottomMargin = 16;
+constexpr int16_t kSideMargin = toybox::kMargin;
+constexpr int16_t kBottomMargin = toybox::kMargin;
 
 // Header band chip styles (matching Solitaire / Mahjong knocked-out language).
 fui::StyleSet headerFilledStyles() {
@@ -242,7 +242,7 @@ void drawModalCard(toybox::Screen& screen, const fui::Rect& area, const char* ti
   const fui::Paint black = fui::Paint::solid(fui::Color::Black);
   const fui::Paint white = fui::Paint::solid(fui::Color::White);
 
-  const int16_t cardW = static_cast<int16_t>(area.width - 20 > 432 ? 432 : area.width - 20);
+  const int16_t cardW = static_cast<int16_t>(area.width > 432 ? 432 : area.width);
   const int16_t cardH = 196;
   const int16_t cardX = static_cast<int16_t>(area.x + (area.width - cardW) / 2);
   const int16_t cardY = static_cast<int16_t>(area.y + (area.height - cardH) / 2);
@@ -262,11 +262,11 @@ void drawModalCard(toybox::Screen& screen, const fui::Rect& area, const char* ti
               title, titleStyle);
 
   fui::TextStyle subStyle;
-  subStyle.font = toybox::kUiFont;
+  subStyle.font = toybox::kTileFont;
   subStyle.align = fui::TextAlign::Center;
   target.text(toybox::inkCentred(fui::makeRect(static_cast<int16_t>(cardX + 12), static_cast<int16_t>(cardY + 74),
-                                               static_cast<int16_t>(cardW - 24), 32),
-                                 toybox::kUiCut),
+                                               static_cast<int16_t>(cardW - 24), 28),
+                                 toybox::kTileCut),
               subtitle, subStyle);
 
   const int16_t pad = 14;
@@ -378,8 +378,14 @@ void buildBoard(toybox::Screen& screen, const BoardModel& model, BoardLayout& la
 
   // Header controls knocked out of the black band (108px clears MENU & UNDO in toybox_20).
   const fui::Rect hdr = toybox::headerBandRect(screen);
+#if FREEINK_DEVICE_EEGO_A4
+  // Keep header chips 40px and centred so A4's rounded top corners never clip them.
+  const int16_t btnH = 40;
+  const int16_t btnY = static_cast<int16_t>((hdr.height - btnH) / 2);
+#else
   const int16_t btnH = 44;
   const int16_t btnY = toybox::bandCenterY(screen, btnH);
+#endif
   const int16_t btnW = 108;
   const int16_t btnGap = 10;
   const int16_t menuX = static_cast<int16_t>(band.width - kSideMargin - btnW);
@@ -522,10 +528,10 @@ void buildMenu(toybox::Screen& screen, const MenuModel& model) {
 
   char subLine[80];
   if (model.hasResume && model.game != nullptr) {
-    std::snprintf(subLine, sizeof(subLine), "SCORE %lu - TOP TILE %lu", static_cast<unsigned long>(model.game->score()),
+    std::snprintf(subLine, sizeof(subLine), "%lu PTS - MAX %lu", static_cast<unsigned long>(model.game->score()),
                   static_cast<unsigned long>(model.game->maxTile()));
   } else {
-    std::snprintf(subLine, sizeof(subLine), "MERGE MATCHING TILES TO 2048");
+    std::snprintf(subLine, sizeof(subLine), "MERGE TILES TO 2048");
   }
   fui::TextStyle sub;
   sub.font = toybox::kUiFont;
