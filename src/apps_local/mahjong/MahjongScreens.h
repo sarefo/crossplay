@@ -13,9 +13,17 @@ namespace mahjongui {
 
 namespace fui = freeink::ui;
 
+#if FREEINK_DEVICE_EEGO_A4
+// Matches Solitaire/Hearts: the A4 panel has room for the standard band, and
+// its rounded corners would clip the title and buttons of a slimmer one.
+inline constexpr int16_t kHeaderBand = toybox::kHeaderHeight;
+#else
 // Matches Solitaire's landscape header band: 56px clears cap-centring and
 // descenders while leaving maximum height for the tile stack.
 inline constexpr int16_t kHeaderBand = 56;
+#endif
+// Header band buttons keep 40px height and sit vertically centred in the band.
+inline constexpr int16_t kBandButtonH = 40;
 
 enum : fui::ActionId {
   ActionButton = 1,
