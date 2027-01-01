@@ -338,25 +338,6 @@ void InstapaperActivity::releaseSyncWifi() {
 #endif
 }
 
-void InstapaperActivity::toggleBluetooth() {
-  if (!bleturner::status().compiledIn || SETTINGS.ble.peerAddr[0] == '\0') return;
-  if (!SETTINGS.ble.enabled) {
-    SETTINGS.ble.enabled = 1;
-    SETTINGS.saveToFile();
-    bleturner::requestConnect();
-    readerOverlayOpen_ = false;
-  } else if (!bleturner::status().connected) {
-    // Already enabled but idle-stopped or disconnected: reconnect immediately.
-    bleturner::requestConnect();
-    readerOverlayOpen_ = false;
-  } else {
-    SETTINGS.ble.enabled = 0;
-    bleturner::switchOff();
-    SETTINGS.saveToFile();
-  }
-  requestUpdate();
-}
-
 void InstapaperActivity::launchWifiPicker(const bool autoConnect) {
   // No step until the picker answers: its push can wait a few passes for the
   // Bluetooth page turner to let go of the radio, and loop() runs meanwhile.
@@ -1013,9 +994,6 @@ void InstapaperActivity::loop() {
     case instapaperui::ActionCloseReader:
       readerOverlayOpen_ = false;
       closeArticle();
-      break;
-    case instapaperui::ActionBluetooth:
-      toggleBluetooth();
       break;
     case instapaperui::ActionUndoArchive:
       undoArchive();
@@ -2312,18 +2290,6 @@ void InstapaperActivity::render(RenderLock&&) {
         if (sb.showsClock() && halClock.isAvailable() &&
             halClock.formatTime(clockLabel_, sizeof(clockLabel_), sb.clock12h)) {
           model.clockLabel = clockLabel_;
-        }
-        const auto btStatus = bleturner::status();
-        if (btStatus.compiledIn && SETTINGS.ble.peerAddr[0] != '\0') {
-          if (!SETTINGS.ble.enabled) {
-            model.btLabel = "BT OFF";
-          } else if (btStatus.connected) {
-            model.btLabel = "BT ON";
-          } else if (btStatus.starting || btStatus.connecting) {
-            model.btLabel = "BT...";
-          } else {
-            model.btLabel = "BT";
-          }
         }
       }
       model.hasNextArticle = hasNextArticle_;

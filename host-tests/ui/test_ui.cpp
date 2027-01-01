@@ -11564,25 +11564,6 @@ void testTheReaderPagesAndArchives() {
   CHECK(sawBack);
   CHECK(sawArchive);
 
-  // When a BLE remote is paired, the overlay also shows a compact BT button
-  // between BACK TO LIST and ARCHIVE without crowding either off the bar.
-  Rendered overlayWithBt;
-  instapaperui::ReaderModel btModel = model;
-  btModel.btLabel = "BT ON";
-  buildInstaReader(overlayWithBt, btModel);
-  bool btSawBack = false;
-  bool btSawBt = false;
-  bool btSawArchive = false;
-  for (int x = toybox::kMargin; x < ctx.width - toybox::kMargin; x += 8) {
-    const fui::ActionEvent event = overlayWithBt.tap(x, barY);
-    if (event.action == instapaperui::ActionCloseReader) btSawBack = true;
-    if (event.action == instapaperui::ActionBluetooth) btSawBt = true;
-    if (event.action == instapaperui::ActionArchive) btSawArchive = true;
-  }
-  CHECK(btSawBack);
-  CHECK(btSawBt);
-  CHECK(btSawArchive);
-
   // Landscape with bottom bezel safe area: tapping right near the bottom edge
   // of BACK TO LIST or ARCHIVE must still hit the button rather than falling
   // through the safe-area margin and dismissing the overlay.
