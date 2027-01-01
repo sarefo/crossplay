@@ -424,10 +424,18 @@ void buildReaderChrome(toybox::Screen& screen, const ReaderModel& model) {
     screen.target().fill(fui::makeRect(0, barY, device.width, toybox::kHairline), fui::Paint::solid(fui::Color::Black));
 
     const int16_t btnY = static_cast<int16_t>(barY + toybox::kGutter);
+    const bool hasBt = model.btLabel != nullptr && model.btLabel[0] != '\0';
+    int16_t btW = 0;
+    if (hasBt) {
+      btW = static_cast<int16_t>(screen.target().measureText(buttonStyle.font, model.btLabel, buttonStyle).width + 24);
+      if (btW < 60) btW = 60;
+      if (btW > barW / 4) btW = static_cast<int16_t>(barW / 4);
+    }
     int16_t qrW = static_cast<int16_t>(screen.target().measureText(buttonStyle.font, "QR", buttonStyle).width + 32);
-    if (qrW < 68) qrW = 68;
+    if (qrW < (hasBt ? 60 : 68)) qrW = hasBt ? 60 : 68;
     if (qrW > barW / 4) qrW = static_cast<int16_t>(barW / 4);
-    const int16_t sideTotal = static_cast<int16_t>(barW - qrW - toybox::kGutter * 2);
+    const int16_t middleW = hasBt ? static_cast<int16_t>(btW + toybox::kGutter + qrW) : qrW;
+    const int16_t sideTotal = static_cast<int16_t>(barW - middleW - toybox::kGutter * 2);
     const int16_t leftW = static_cast<int16_t>(sideTotal / 2);
     const int16_t rightW = static_cast<int16_t>(sideTotal - leftW);
     const int16_t bottomPad = static_cast<int16_t>(toybox::kGutter + device.safeArea.bottom);
@@ -445,7 +453,19 @@ void buildReaderChrome(toybox::Screen& screen, const ReaderModel& model) {
     back.hitPadding = fui::Insets{toybox::kGutter, midLeftPad, bottomPad, barX};
     screen.button(back, fui::makeRect(barX, btnY, leftW, kFooterHeight));
 
-    const int16_t qrX = static_cast<int16_t>(barX + leftW + toybox::kGutter);
+    int16_t nextX = static_cast<int16_t>(barX + leftW + toybox::kGutter);
+    if (hasBt) {
+      fui::ButtonProps bt;
+      bt.label = model.btLabel;
+      bt.action = ActionBluetooth;
+      bt.text = buttonStyle;
+      bt.styles = toybox::rowStyles();
+      bt.hitPadding = fui::Insets{toybox::kGutter, midLeftPad, bottomPad, midRightPad};
+      screen.button(bt, fui::makeRect(nextX, btnY, btW, kFooterHeight));
+      nextX = static_cast<int16_t>(nextX + btW + toybox::kGutter);
+    }
+
+    const int16_t qrX = nextX;
     fui::ButtonProps qr;
     qr.label = "QR";
     qr.action = ActionShareQr;
