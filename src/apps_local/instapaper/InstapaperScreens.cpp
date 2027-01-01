@@ -424,22 +424,43 @@ void buildReaderChrome(toybox::Screen& screen, const ReaderModel& model) {
     screen.target().fill(fui::makeRect(0, barY, device.width, toybox::kHairline), fui::Paint::solid(fui::Color::Black));
 
     const int16_t btnY = static_cast<int16_t>(barY + toybox::kGutter);
-    const int16_t halfW = static_cast<int16_t>((barW - toybox::kGutter) / 2);
-    const int16_t rightW = static_cast<int16_t>(barW - halfW - toybox::kGutter);
+    const bool hasBt = model.btLabel != nullptr && model.btLabel[0] != '\0';
+    int16_t btW = 0;
+    if (hasBt) {
+      btW = static_cast<int16_t>(screen.target().measureText(buttonStyle.font, model.btLabel, buttonStyle).width + 24);
+      if (btW < 64) btW = 64;
+      if (btW > barW / 3) btW = static_cast<int16_t>(barW / 3);
+    }
+    const int16_t sideTotal = hasBt ? static_cast<int16_t>(barW - btW - toybox::kGutter * 2)
+                                    : static_cast<int16_t>(barW - toybox::kGutter);
+    const int16_t leftW = static_cast<int16_t>(sideTotal / 2);
+    const int16_t rightW = static_cast<int16_t>(sideTotal - leftW);
     const int16_t bottomPad = static_cast<int16_t>(toybox::kGutter + device.safeArea.bottom);
     const int16_t rightPad = static_cast<int16_t>(device.width - (barX + barW));
     const int16_t midLeftPad = static_cast<int16_t>(toybox::kGutter / 2);
     const int16_t midRightPad = static_cast<int16_t>(toybox::kGutter - midLeftPad);
 
-    // Extend both hit rects to the outer edges of the bottom overlay bar (all
-    // the way to device.height and up to barY) so a thumb near the bezel in
+    // Extend hit rects to the outer edges of the bottom overlay bar (all the
+    // way to device.height and up to barY) so a thumb near the bezel in
     // landscape never falls through the safe-area margin and dismisses the bar.
     fui::ButtonProps back;
-    back.label = fitButtonLabel(screen.target(), buttonStyle, halfW, "BACK TO LIST", "LIST");
+    back.label = fitButtonLabel(screen.target(), buttonStyle, leftW, "BACK TO LIST", "LIST");
     back.action = ActionCloseReader;
     back.text = buttonStyle;
     back.hitPadding = fui::Insets{toybox::kGutter, midLeftPad, bottomPad, barX};
-    screen.button(back, fui::makeRect(barX, btnY, halfW, kFooterHeight));
+    screen.button(back, fui::makeRect(barX, btnY, leftW, kFooterHeight));
+
+    int16_t nextX = static_cast<int16_t>(barX + leftW + toybox::kGutter);
+    if (hasBt) {
+      fui::ButtonProps bt;
+      bt.label = model.btLabel;
+      bt.action = ActionBluetooth;
+      bt.text = buttonStyle;
+      bt.styles = toybox::rowStyles();
+      bt.hitPadding = fui::Insets{toybox::kGutter, midLeftPad, bottomPad, midRightPad};
+      screen.button(bt, fui::makeRect(nextX, btnY, btW, kFooterHeight));
+      nextX = static_cast<int16_t>(nextX + btW + toybox::kGutter);
+    }
 
     fui::ButtonProps archive;
     archive.label = "ARCHIVE";
@@ -447,8 +468,7 @@ void buildReaderChrome(toybox::Screen& screen, const ReaderModel& model) {
     archive.text = buttonStyle;
     archive.styles = toybox::rowStyles();
     archive.hitPadding = fui::Insets{toybox::kGutter, rightPad, bottomPad, midRightPad};
-    screen.button(archive,
-                  fui::makeRect(static_cast<int16_t>(barX + halfW + toybox::kGutter), btnY, rightW, kFooterHeight));
+    screen.button(archive, fui::makeRect(nextX, btnY, rightW, kFooterHeight));
     return;
   }
 

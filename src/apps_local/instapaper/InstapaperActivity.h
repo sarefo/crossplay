@@ -34,6 +34,7 @@
 
 #include "../../activities/Activity.h"
 #include "../../activities/reader/ClipSelectionActivity.h"
+#include "../../activities/reader/LinkNoteTitle.h"
 #include "../../activities/reader/ReaderSession.h"
 #include "../ui/ToyboxFormat.h"
 #include "../ui/ToyboxScreen.h"
@@ -91,6 +92,8 @@ class InstapaperActivity final : public Activity {
   void onWifiChosen(bool connected);
   void launchWifiPicker(bool autoConnect = true);
   void releaseQueueMemory();
+  void releaseSyncWifi();
+  void toggleBluetooth();
   bool doJoinWifi();
   // Announce on screen, then act on the following pass.
   void request(Step next, const char* busyMessage);
@@ -217,6 +220,7 @@ class InstapaperActivity final : public Activity {
   // Set by turnPage(), cleared per opening: see instapaper::positionWorthSaving().
   bool pageTurned_ = false;
   bool readerOverlayOpen_ = false;
+  mutable LinkNoteTitle linkNoteTitle_;
   bool hasNextArticle_ = false;
   bool progressDirtyOnCard_ = false;
   unsigned long progressSaveAtMs_ = 0;

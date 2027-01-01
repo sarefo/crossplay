@@ -55,6 +55,7 @@ enum : fui::ActionId {
   ActionCloseReader = 332,
   ActionArchiveNext = 333,
   ActionToggleSort = 334,
+  ActionBluetooth = 335,
 };
 
 // --- The queue -----------------------------------------------------------
@@ -130,6 +131,9 @@ struct ReaderModel {
   bool canPageNext = false;
   bool hasNextArticle = false;
   bool showOverlay = false;
+  // When non-null on the center-tap overlay, adds a compact Bluetooth toggle/reconnect
+  // button between BACK TO LIST and ARCHIVE (emitting ActionBluetooth).
+  const char* btLabel = nullptr;
   int16_t margin = toybox::kMargin;
 };
 

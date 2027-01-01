@@ -324,6 +324,39 @@ void InstapaperActivity::releaseQueueMemory() {
   }
 }
 
+void InstapaperActivity::releaseSyncWifi() {
+#if defined(FREEINK_NET_WOLFSSL)
+  if (devmode::holdsRadio()) return;
+  if (WiFi.getMode() != WIFI_MODE_NULL) {
+    if (WiFi.status() == WL_CONNECTED) WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+    delay(50);
+    LOG_INF("INSTA", "Wi-Fi stopped after sync (dram=%u maxblk=%u)",
+            static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+            static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
+  }
+#endif
+}
+
+void InstapaperActivity::toggleBluetooth() {
+  if (!bleturner::status().compiledIn || SETTINGS.ble.peerAddr[0] == '\0') return;
+  if (!SETTINGS.ble.enabled) {
+    SETTINGS.ble.enabled = 1;
+    SETTINGS.saveToFile();
+    bleturner::requestConnect();
+    readerOverlayOpen_ = false;
+  } else if (!bleturner::status().connected) {
+    // Already enabled but idle-stopped or disconnected: reconnect immediately.
+    bleturner::requestConnect();
+    readerOverlayOpen_ = false;
+  } else {
+    SETTINGS.ble.enabled = 0;
+    bleturner::switchOff();
+    SETTINGS.saveToFile();
+  }
+  requestUpdate();
+}
+
 void InstapaperActivity::launchWifiPicker(const bool autoConnect) {
   // No step until the picker answers: its push can wait a few passes for the
   // Bluetooth page turner to let go of the radio, and loop() runs meanwhile.
@@ -593,9 +626,10 @@ bool InstapaperActivity::doJoinWifi() {
 
 void InstapaperActivity::onWifiChosen(const bool connected) {
   if (!connected) {
-    // They backed out of the picker, so they did not want to sync. The queue
-    // still works, which is why this returns there rather than leaving.
+    // They backed out of the picker, so they did not want to sync. Release
+    // Wi-Fi so BLE page turner has full DRAM and radio access when reading.
     step_ = Step::None;
+    releaseSyncWifi();
     showQueue();
     return;
   }
@@ -684,6 +718,7 @@ void InstapaperActivity::performDisconnect() {
   if (!bridge_.token.empty() && WiFi.status() == WL_CONNECTED) {
     sync_.pairAbandon("", bridge_.token);
   }
+  releaseSyncWifi();
   // The card, not just RAM. The token, the index and every downloaded article
   // are removed from storage here, so a wake -- which is a chip reset -- returns
   // to a reader that never paired rather than to a half-erased one. See
@@ -763,6 +798,7 @@ void InstapaperActivity::loop() {
         // handshake. #306, and fix-the-twin-too.
         paintBusyNow("CANCELLING");
         sync_.pairAbandon(pollToken_, pendingToken_);
+        releaseSyncWifi();
         pollToken_.clear();
         pendingToken_.clear();
         pairCode_.clear();
@@ -803,6 +839,10 @@ void InstapaperActivity::loop() {
   // Reader input: honor CrossPoint reader controls (page keys, tilt, BLE,
   // home/power shortcuts, long-press word selection, and touch gestures).
   if (phase_ == Phase::Reading) {
+    {
+      RenderLock lock(RenderLock::Mode::Try);
+      if (lock.ownsLock() && linkNoteTitle_.repaint(bleturner::linkNote())) requestUpdate();
+    }
     if (showStatusMessage_ && (millis() - statusMessageAtMs_) >= ReaderUtils::BOOKMARK_MESSAGE_DURATION_MS) {
       showStatusMessage_ = false;
       requestUpdate();
@@ -973,6 +1013,9 @@ void InstapaperActivity::loop() {
     case instapaperui::ActionCloseReader:
       readerOverlayOpen_ = false;
       closeArticle();
+      break;
+    case instapaperui::ActionBluetooth:
+      toggleBluetooth();
       break;
     case instapaperui::ActionUndoArchive:
       undoArchive();
@@ -1320,6 +1363,7 @@ std::string InstapaperActivity::formatSyncSummary(const bool includeWithheld) co
 }
 
 void InstapaperActivity::showSyncFailure(const std::string& message) {
+  releaseSyncWifi();
   if (syncCycle_ == 0 || sync_.unpaired) {
     showNotice("NOT SYNCED", message);
     return;
@@ -1357,6 +1401,7 @@ void InstapaperActivity::finishSync() {
     return;
   }
 
+  releaseSyncWifi();
   const bool clean = lastFailed_ == 0 && downloadFailures_ == 0;
   showNotice(clean ? "SYNCED" : "SYNCED, MOSTLY", formatSyncSummary(/*includeWithheld=*/true));
 }
@@ -2233,7 +2278,23 @@ void InstapaperActivity::render(RenderLock&&) {
       }
 
       instapaperui::ReaderModel model;
-      model.title = readerTitle_.c_str();
+      model.canPagePrev = pageTop > 0;
+      model.canPageNext = visibleLines_ > 0 && pageTop + visibleLines_ < lineCount_;
+      const bool titleShown = overlayShown || model.canPageNext;
+      const auto btNote = linkNoteTitle_.draw(titleShown, bleturner::linkNote());
+      std::string displayTitle;
+      if (btNote == bleturner::LinkNote::Connected) {
+        const auto peer = bleturner::linked();
+        char connected[64];
+        std::snprintf(connected, sizeof(connected), tr(STR_BT_CONNECTED_TO),
+                      peer.name[0] != '\0' ? peer.name : peer.addr);
+        displayTitle = connected;
+      } else if (btNote == bleturner::LinkNote::LowMemory) {
+        displayTitle = tr(STR_BT_LOW_MEMORY);
+      } else if (btNote != bleturner::LinkNote::None) {
+        displayTitle = btNote == bleturner::LinkNote::Connecting ? tr(STR_BT_CONNECTING) : tr(STR_BT_FAILED);
+      }
+      model.title = displayTitle.empty() ? readerTitle_.c_str() : displayTitle.c_str();
       model.topLine = pageTop;
       model.pageLabel = pageLabel_;
       if (overlayShown) {
@@ -2252,9 +2313,19 @@ void InstapaperActivity::render(RenderLock&&) {
             halClock.formatTime(clockLabel_, sizeof(clockLabel_), sb.clock12h)) {
           model.clockLabel = clockLabel_;
         }
+        const auto btStatus = bleturner::status();
+        if (btStatus.compiledIn && SETTINGS.ble.peerAddr[0] != '\0') {
+          if (!SETTINGS.ble.enabled) {
+            model.btLabel = "BT OFF";
+          } else if (btStatus.connected) {
+            model.btLabel = "BT ON";
+          } else if (btStatus.starting || btStatus.connecting) {
+            model.btLabel = "BT...";
+          } else {
+            model.btLabel = "BT";
+          }
+        }
       }
-      model.canPagePrev = pageTop > 0;
-      model.canPageNext = visibleLines_ > 0 && pageTop + visibleLines_ < lineCount_;
       model.hasNextArticle = hasNextArticle_;
       model.showOverlay = overlayShown;
       model.margin = margin;
