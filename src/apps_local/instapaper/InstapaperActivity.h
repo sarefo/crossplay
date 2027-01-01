@@ -93,7 +93,6 @@ class InstapaperActivity final : public Activity {
   void launchWifiPicker(bool autoConnect = true);
   void releaseQueueMemory();
   void releaseSyncWifi();
-  void toggleBluetooth();
   bool doJoinWifi();
   // Announce on screen, then act on the following pass.
   void request(Step next, const char* busyMessage);
