@@ -69,6 +69,7 @@ class WikipediaActivity final : public Activity {
   static constexpr unsigned long kCableOutMs = 2000;
 
   void go(View next);
+  void applyReaderOrientation();
   // `title` with soft hyphens where `lang` breaks its words, the patterns the
   // article's own text breaks with, for the screens to break titles at.
   static std::string hyphenated(const std::string& title, const std::string& lang);
@@ -82,6 +83,7 @@ class WikipediaActivity final : public Activity {
   void handleKey(int value);
   void openTitle(const std::string& title);
   void openRandom();
+  const freeink::ui::KeyboardLayout& activeKeyboardLayout() const;
   freeink::ui::Rect keyboardRect() const;
   void drawKeyboard();
 
@@ -128,8 +130,7 @@ class WikipediaActivity final : public Activity {
   std::string pendingLookupTitle_;
   bool returnToCaller_ = false;
   GfxRenderer::Orientation savedOrientation_ = GfxRenderer::Orientation::Portrait;
-  bool restoreOrientationOnExit_ = false;
-
+  uint8_t appliedOrientation_ = 0;
   View view_ = View::Search;
   std::vector<wikipedia::PackSummary> packs_;
   int packIndex_ = -1;
