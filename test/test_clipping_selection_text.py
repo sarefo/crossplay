@@ -249,6 +249,7 @@ struct Theme {
   void drawButtonHints(Renderer&, int, int confirm, int, int) { ++hints; confirmLabel = confirm; }
   void drawSelectionHandle(const Renderer&, Rect, bool) const {}
   void drawSelectionActions(const Renderer&, Rect, int = 3, int = 0) const {}
+  void drawSelectionActions(const Renderer&, Rect, const char* const*, int, int) const {}
 } GUI;
 using UITheme = Theme;
 struct Input {
@@ -296,6 +297,10 @@ struct ClipSelectionActivity {
   Mode mode = Mode::Clip;
   bool allowBookmark = true;
   bool lookupAvailable = true;
+  bool wikiAvailable = false;
+  std::array<const char*, 5> actionLabels{};
+  int actionRow1Count = 0;
+  int actionRow2Count = 0;
   Renderer renderer;
   Input mappedInput;
   std::vector<std::unique_ptr<Page>> pages;

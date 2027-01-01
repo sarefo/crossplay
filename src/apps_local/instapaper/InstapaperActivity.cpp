@@ -46,6 +46,7 @@
 #include "../ui/ToyboxIcons.h"
 #include "../ui/ToyboxText.h"
 #include "../ui/ToyboxTheme.h"
+#include "../wikipedia/WikipediaActivity.h"
 #include "DevMode.h"
 
 namespace {
@@ -1643,6 +1644,17 @@ void InstapaperActivity::startSelection(const int initialX, const int initialY,
         return;
       }
       startActivityForResult(std::move(qr), [this](const ActivityResult&) { requestUpdate(); });
+      return;
+    }
+
+    if (clipping.action == ClippingResult::Action::Wiki) {
+      auto wiki = makeUniqueNoThrow<WikipediaActivity>(renderer, mappedInput, clipping.text, std::string{});
+      if (!wiki) {
+        LOG_ERR("INSTA", "OOM: WikipediaActivity");
+        requestUpdate();
+        return;
+      }
+      startActivityForResult(std::move(wiki), [this](const ActivityResult&) { requestUpdate(); });
       return;
     }
 
